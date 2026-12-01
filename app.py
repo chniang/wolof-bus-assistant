@@ -65,6 +65,7 @@ from app.accueil import confidentialite, sections_accueil  # noqa: E402
 from app.cartes import titre_autre_possibilite, titre_autre_possibilite_texte, titre_section  # noqa: E402
 from app.limites import JOUR, MINUTE, LimiteDebit, LimiteParClient, cle_client, entier_env  # noqa: E402
 from intent.ligne_nommee import ligne_nommee, numeros_du_bus  # noqa: E402
+from intent.extract_intent import LIEUX_QUARTIERS_NUMEROTES  # noqa: E402
 from app.partage import (  # noqa: E402
     bouton_partage,
     bouton_texte,
@@ -1095,6 +1096,59 @@ def _ligne_demandee(
         "border-radius:12px;padding:8px 12px;margin:6px 0 10px;font-size:14px;'>"
         f"La ligne {numero} ne fait pas ce trajet. Voici les bus qui le font.</div>"
     )
+
+
+# Lot Q2 : le lieu parent d'un quartier numéroté, quand celui-ci ne donne aucun
+# trajet. « Parcelles Assainies » : le trajet qu'on donnait avant le lot Q2
+# (« Parcelles Unité 26 » -> Parcelles). Sicap Baobabs n'a pas de parent sûr.
+PARENTS_QUARTIERS = (
+    (re.compile(r"^Unité \d+$"), "Parcelles Assainies"),
+    (re.compile(r"^HLM \d+$"), "HLM"),
+    (re.compile(r"^Liberté \d+$"), "Liberté"),
+)
+
+
+def _parent_du_quartier(lieu: str) -> str | None:
+    if lieu not in LIEUX_QUARTIERS_NUMEROTES:
+        return None
+    return next((parent for motif, parent in PARENTS_QUARTIERS if motif.match(lieu)), None)
+
+
+def _a_un_trajet(resultat: dict) -> bool:
+    return bool(
+        resultat.get("found") or resultat.get("correspondances") or resultat.get("trajets_2") or resultat.get("a_pied")
+    )
+
+
+def _repli_sur_parent(depart: str, arrivee: str, resultat: dict) -> tuple[str, str, dict, str]:
+    """Lot Q2 : un quartier numéroté sans trajet se replie sur son lieu parent.
+
+    Seulement si la recherche ne donne rien depuis (ou vers) ce quartier : un
+    quartier qui a un trajet, même avec une longue marche (Unité 25, « à pied
+    environ 1050 m »), le garde. La note dit ce qui a été fait.
+    """
+    if _a_un_trajet(resultat):
+        return depart, arrivee, resultat, ""
+    for role in ("depart", "arrivee"):
+        lieu = depart if role == "depart" else arrivee
+        parent = _parent_du_quartier(lieu)
+        if not parent:
+            continue
+        essai_depart, essai_arrivee = (parent, arrivee) if role == "depart" else (depart, parent)
+        essai = MATCHER.find_line(essai_depart, essai_arrivee)
+        if not _a_un_trajet(essai):
+            continue
+        sens = "depuis" if role == "depart" else "jusqu'à"
+        article = "de l'" if lieu[:1] in "AEIOUÉ" else "de "
+        texte = f"Pas d'arrêt connu près {article}{lieu} : trajet donné {sens} {parent}."
+        note = (
+            "<div class='note-parent' style='color:#7A3E00;background:#FFF4E5;border:1.5px solid #E8A84A;"
+            "border-radius:12px;padding:8px 12px;margin:6px 0 10px;font-size:14px;'>"
+            f"{_echapper(texte)}</div>"
+        )
+        print(f"[lieu] {lieu} sans trajet : repli sur {parent}", flush=True)
+        return essai_depart, essai_arrivee, essai, note
+    return depart, arrivee, resultat, ""
 
 
 def _note_lieux_en_plus(phrase: str, depart: str, arrivee: str) -> str:
@@ -2213,6 +2267,11 @@ def _pipeline(
         return (phrase, trajet, _carte({}, depart, arrivee), voix, _mention(intent, modele_asr)), False
 
     resultat = MATCHER.find_line(depart, arrivee)
+    # Lot Q2 : un quartier numéroté reconnu mais sans arrêt utilisable (Unité 26)
+    # donne le trajet de son lieu parent, avec une note honnête.
+    # Les lieux réellement dits : la note « J'ai aussi entendu » les compare à la phrase.
+    lieux_dits = (depart, arrivee)
+    depart, arrivee, resultat, note_parent = _repli_sur_parent(depart, arrivee, resultat)
 
     # Le LLM peut renvoyer un nom hors du réseau (« Marché Liberté », « Géejewaay »)
     # alors que l'extraction locale, alignée sur les arrêts, trouve le bon couple.
@@ -2273,7 +2332,8 @@ def _pipeline(
     return (
         phrase,
         f"{depart} → {arrivee}",
-        _note_lieux_en_plus(phrase, depart, arrivee)
+        _note_lieux_en_plus(phrase, *lieux_dits)
+        + note_parent
         + note_ligne
         + _carte(resultat, depart, arrivee, avertissement, bandeau_compagnie),
         _voix_wolof(

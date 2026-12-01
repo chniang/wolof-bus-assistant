@@ -11475,7 +11475,10 @@ def test_lot_q2_quartiers_numerotes() -> tuple[int, int]:
         carte = quint[2]
         ouvert = carte.split("<details class='autres-possibilites'", 1)[0]
         texte = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", ouvert))
-        if trouve:
+        if trouve and "note-parent" in carte:
+            # Sans trajet propre, le lieu parent, et une note qui le dit.
+            honnete = "Pas d&#x27;arrêt connu près" in carte and lieu in carte
+        elif trouve:
             # À plus de 600 m, la carte dit la vraie distance (positions mesurées),
             # jamais « cherche l'arrêt le plus proche » depuis ce lieu.
             honnete = f"Monte à {lieu} :" not in texte and (
@@ -11484,6 +11487,30 @@ def test_lot_q2_quartiers_numerotes() -> tuple[int, int]:
         else:
             honnete = "Lieu hors réseau" in carte or "Pas de trajet trouvé" in carte
         verifie(f"{lieu} -> {arrivee} : {'trajet' if trouve else 'message'} honnête", honnete, texte[:260])
+
+    # 4 bis. Unité 26 : aucun trajet propre -> trajet depuis Parcelles Assainies,
+    # avec la note ; Unité 25 (trajet avec une longue marche) inchangée.
+    def reponse(phrase: str):
+        with contextlib.redirect_stdout(io.StringIO()):
+            return app._pipeline(phrase, "", 0.0)
+
+    quint, trouve = reponse("maa ngi unité vingt-six dama bëgg dem Sandaga")
+    verifie("Unité 26 -> Sandaga : trajet depuis Parcelles Assainies, avec la note",
+            trouve and quint[1] == "Parcelles Assainies → Sandaga"
+            and "Pas d&#x27;arrêt connu près de l&#x27;Unité 26 : trajet donné depuis Parcelles Assainies." in quint[2]
+            and "aussi entendu" not in quint[2], (quint[1], quint[2][:300]))
+    quint, trouve = reponse("maa ngi Colobane dama bëgg dem Parcelles unité vingt-six")
+    verifie("Colobane -> Unité 26 : trajet jusqu'à Parcelles Assainies, avec la note",
+            trouve and quint[1] == "Colobane → Parcelles Assainies"
+            and "Pas d&#x27;arrêt connu près de l&#x27;Unité 26 : trajet donné jusqu&#x27;à Parcelles Assainies." in quint[2],
+            (quint[1], quint[2][:300]))
+    quint, trouve = reponse("maa ngi unité vingt-cinq dama bëgg dem Sandaga")
+    verifie("Unité 25 -> Sandaga inchangée : « à pied environ 1050 m », sans repli",
+            trouve and quint[1] == "Unité 25 → Sandaga" and "à pied environ 1050 m depuis Unité 25" in quint[2]
+            and "note-parent" not in quint[2], (quint[1], quint[2][:300]))
+    verifie("repli : seulement pour un quartier numéroté (Sicap Baobabs n'a pas de parent sûr)",
+            app._parent_du_quartier("Unité 26") == "Parcelles Assainies"
+            and app._parent_du_quartier("Sicap Baobabs") is None and app._parent_du_quartier("Colobane") is None)
 
     # 5. Les « à confirmer » ne deviennent pas des lieux nouveaux.
     noms_a_confirmer = {"HLM 1", "Amitié 1", "Amitié 3", "Sicap Amitié 1", "Sicap Amitié 3", "Unité 1", "Unité 2",
