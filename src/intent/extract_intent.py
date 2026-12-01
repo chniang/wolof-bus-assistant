@@ -646,6 +646,27 @@ LIEUX_SUPPLEMENTAIRES = (
     # Lieux incertains, situés par leur position.
     "Mbao", "Yarakh", "Point E", "Cité Soprim", "Soprim", "Cité Keur Gorgui",
 )
+# Lot Q2 : quartiers numérotés confirmés par deux sources (HLM 2, Liberté 3,
+# Unité 12, Sicap Baobabs…), positions dans
+# data/corrections/lieux_quartiers_numerotes.csv. Leurs formes parlées
+# (« Baobab », « Sicap Liberté 2 ») sont dans alias_quartiers_numerotes.csv.
+LIEUX_QUARTIERS = Path(__file__).resolve().parents[2] / "data" / "corrections" / "lieux_quartiers_numerotes.csv"
+ALIAS_QUARTIERS = Path(__file__).resolve().parents[2] / "data" / "corrections" / "alias_quartiers_numerotes.csv"
+
+
+def _lire_colonne(chemin: Path, *colonnes: str) -> list[tuple[str, ...]]:
+    if not chemin.exists():
+        return []
+    with open(chemin, newline="", encoding="utf-8-sig") as fichier:
+        return [
+            tuple((r.get(c) or "").strip() for c in colonnes)
+            for r in csv.DictReader(fichier)
+            if all((r.get(c) or "").strip() for c in colonnes)
+        ]
+
+
+LIEUX_QUARTIERS_NUMEROTES = tuple(lieu for (lieu,) in _lire_colonne(LIEUX_QUARTIERS, "lieu"))
+LIEUX_SUPPLEMENTAIRES = LIEUX_SUPPLEMENTAIRES + LIEUX_QUARTIERS_NUMEROTES
 
 # Arrêts Dem Dikk que l'app sert depuis les listes officielles (voir
 # _lieux_ddd_officiels) : comparés à LIEUX et aux lieux ci-dessus, puis ajoutés.
@@ -678,6 +699,11 @@ def _cible(lieu: str) -> str:
 
 _CIBLES = [(_cible(lieu), lieu) for lieu in LIEUX] + [
     (_cible(lieu), lieu) for lieu in LIEUX_SUPPLEMENTAIRES
+] + [
+    # Lot Q2 : formes parlées d'un quartier numéroté, nom exact du lieu.
+    (_cible(forme), lieu)
+    for forme, lieu in _lire_colonne(ALIAS_QUARTIERS, "forme", "lieu")
+    if lieu in LIEUX_QUARTIERS_NUMEROTES
 ]
 # Noms normalisés exacts. Un lieu très court (« HLM ») doit être reconnu quand il
 # est écrit tel quel, même si sa longueur passe sous LONGUEUR_MIN.
@@ -784,6 +810,12 @@ NOMBRES_FRANCAIS = {
     "deux": "2", "deuxieme": "2", "trois": "3", "troie": "3", "troi": "3", "troisieme": "3",
     "quatre": "4", "quatrieme": "4", "cinq": "5", "cinquieme": "5",
     "six": "6", "sis": "6", "sixieme": "6", "sizieme": "6",
+    # Lot Q2 : les unités des Parcelles vont jusqu'à 26 (« unité douze »,
+    # « unité vingt-six ») ; un numéro absent des données ne crée aucun lieu.
+    "sept": "7", "huit": "8", "neuf": "9", "dix": "10", "onze": "11", "douze": "12",
+    "treize": "13", "quatorze": "14", "quinze": "15", "seize": "16", "dix sept": "17",
+    "dix huit": "18", "dix neuf": "19", "vingt": "20", "vingt et un": "21", "vingt deux": "22",
+    "vingt trois": "23", "vingt quatre": "24", "vingt cinq": "25", "vingt six": "26",
 }
 QUARTIERS_NUMEROTES = (
     "sacre coeur", "liberte", "hlm", "unite", "unites", "dieuppeul", "hamo", "grand yoff",
@@ -992,7 +1024,9 @@ _MOTIF_DEM_COLLE = _motif_dem_colle()
 # de « SICAP Mbao » (« sicap baobab », 0,86) : on préfère ne rien deviner.
 # « faire » ressemble à « Foire » : « qu'est-ce que tu peux faire » n'est pas un
 # trajet vers la Foire.
-MOTS_HORS_LIEUX = {"baobab", "faire"}
+# Lot Q2 : « baobab » n'en fait plus partie : Sicap Baobabs a désormais une
+# position mesurée (deux sources) et se dit « Baobab ».
+MOTS_HORS_LIEUX = {"faire"}
 # Chiffres dits et leurs graphies ASR : un chiffre n'est JAMAIS un lieu. Après
 # « liberté »/« palais » il est converti en chiffre arabe ; isolé, il est ignoré
 # (sinon « siis » se ferait passer pour l'arrêt « SIPS »).

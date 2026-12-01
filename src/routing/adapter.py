@@ -632,12 +632,14 @@ def _resoudre(matcher, lieu: str) -> dict:
         "par_son_nom": par_son_nom,
         "point_sur": point_sur,
         # Lot T5 : positions MESURÉES des arrêts qui portent le nom exact du lieu,
-        # seules bases d'une distance à pied affichée.
+        # seules bases d'une distance à pied affichée. Lot Q2 : un quartier
+        # numéroté confirmé par deux sources (HLM 2, Unité 25…) a son propre
+        # point mesuré : la carte peut dire la vraie distance jusqu'à l'arrêt.
         "points_mesures": [
             coords
             for nom, coords in positions_exactes
             if _NETWORK.stop_confidence.get(nom) == "bonne"
-        ],
+        ] + ([_points_quartiers()[cle_exacte(lieu)]] if cle_exacte(lieu) in _points_quartiers() else []),
         # Arrêts que l'usager a demandés par leur nom, à l'orthographe près :
         # « Maristes » -> « Maristes (Par Station Titan) », « Sapeurs Pompiers »
         # -> « Dieuppeul (Sapeurs Pompiers) », « Fass Mbao » -> « Fassmbao ».
@@ -1249,6 +1251,24 @@ def direct_par_ligne(matcher, depart: str, arrivee: str, numero: int, compagnies
 
 # Lot T5 : au plus trois autres bus annoncés par tronçon (« ou Tata 46 »).
 AUTRES_BUS_MAX = 3
+
+
+@lru_cache(maxsize=1)
+def _points_quartiers() -> dict[str, tuple[float, float]]:
+    """Lot Q2 : nom exact -> point mesuré (deux sources) des quartiers numérotés."""
+    import csv
+    from pathlib import Path
+
+    chemin = Path(__file__).resolve().parents[2] / "data" / "corrections" / "lieux_quartiers_numerotes.csv"
+    if not chemin.exists():
+        return {}
+    with open(chemin, newline="", encoding="utf-8-sig") as fichier:
+        return {
+            cle_exacte(r["lieu"]): (float(r["lat"]), float(r["lon"]))
+            for r in csv.DictReader(fichier)
+            if (r.get("lieu") or "").strip() and r.get("lat") and r.get("lon")
+            and (r.get("position") or "").startswith("mesurée")
+        }
 
 
 def marche_mesuree(lieu: dict, arret: str, etape: dict | None = None) -> int | None:

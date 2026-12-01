@@ -2834,9 +2834,11 @@ def test_terrain_en_ligne() -> tuple[int, int]:
         ("Maa ngi Parcelles Unité 15, bëgg naa dem Colobane", "Unité 15", "Colobane"),
         ("Parcelles Unité 15 laa nekk, dem Colobane", "Unité 15", "Colobane"),
         ("Maa ngi Colobane, bëgg naa dem Parcelles Unité 15", "Colobane", "Unité 15"),
-        # Unité 26 n'est dans aucun CSV : on garde Parcelles (vrai, mais large),
+        # Unité 1 n'est dans aucun CSV : on garde Parcelles (vrai, mais large),
         # jamais une autre unité devinée par ressemblance.
-        ("Maa ngi Parcelles Unité 26, bëgg naa dem Colobane", "Parcelles", "Colobane"),
+        ("Maa ngi Parcelles Unité 1, bëgg naa dem Colobane", "Parcelles", "Colobane"),
+        # Lot Q2 : Unité 26 est désormais un lieu (deux sources) : le lieu précis l'emporte.
+        ("Maa ngi Parcelles Unité 26, bëgg naa dem Colobane", "Unité 26", "Colobane"),
         ("Maa ngi HLM Grand Yoff, bëgg naa dem Colobane", "HLM Grand Yoff", "Colobane"),
         ("Maa ngi Liberté 6 Extension, bëgg naa dem Colobane", "Liberté 6 Extension", "Colobane"),
         # Deux lieux séparés par « dem » ne fusionnent jamais.
@@ -10200,9 +10202,10 @@ def test_lot_t1_etapes_quartiers() -> tuple[int, int]:
         # Sacré-Cœur 3 n'existe pas dans nos données : le quartier général, sans invention.
         verifie(f"dataset : « {phrase[:34]} » -> Sacré Cœur (général) -> Médina",
                 (local["depart"], local["arrivee"]) == ("Sacré Cœur", "Médina"), local)
-    verifie("un numéro absent des données ne crée jamais de lieu (Liberté 3 -> Liberté)",
-            extract_local("maa ngi liberté trois dama bëgg dem Colobane")["depart"] in ("Liberté", ""),
-            extract_local("maa ngi liberté trois dama bëgg dem Colobane"))
+    # Lot Q2 : Liberté 3 est désormais un lieu (deux sources) ; Liberté 1 reste absent.
+    verifie("un numéro absent des données ne crée jamais de lieu (Liberté 1 -> Liberté)",
+            extract_local("maa ngi liberté un dama bëgg dem Colobane")["depart"] in ("Liberté", ""),
+            extract_local("maa ngi liberté un dama bëgg dem Colobane"))
 
     # C. Nouveaux alias.
     local = extract_local("Bama demaneke Wakkam ma bëgg den Mberemouls")
@@ -11386,6 +11389,128 @@ def test_lot_d1_affichage_et_lignes_nommees() -> tuple[int, int]:
     return echecs, total
 
 
+
+def test_lot_q2_quartiers_numerotes() -> tuple[int, int]:
+    """Lot Q2 : les 12 quartiers numérotés confirmés par deux sources, reconnus et situés.
+
+    Source tracée : data/sources/quartiers_numerotes_positions.csv. Seuls les
+    « confirmé » (deux sites à moins de 300 m) entrent dans
+    data/corrections/lieux_quartiers_numerotes.csv. Aucun réseau.
+    """
+    import contextlib
+    import csv as _csv
+    import io
+    import math
+    import os
+    import re
+
+    from intent.extract_intent import LIEUX_QUARTIERS_NUMEROTES, extract_local
+    from matching.lieux import score
+
+    echecs = 0
+    total = 0
+
+    def verifie(nom: str, condition: bool, detail: object = "") -> None:
+        nonlocal echecs, total
+        total += 1
+        echecs += not condition
+        print(f"{'OK ' if condition else 'ÉCHEC'} | lot Q2 {nom}")
+        if not condition and detail:
+            print(f"      {detail!r}")
+
+    source = list(_csv.DictReader(open(RACINE / "data" / "sources" / "quartiers_numerotes_positions.csv", encoding="utf-8")))
+    integres = list(_csv.DictReader(open(RACINE / "data" / "corrections" / "lieux_quartiers_numerotes.csv", encoding="utf-8")))
+    confirmes = [r for r in source if r["statut"] == "confirmé"]
+    a_confirmer = [r for r in source if r["statut"] != "confirmé"]
+
+    def ecart(r) -> float:
+        p1, p2 = math.radians(float(r["lat1"])), math.radians(float(r["lat2"]))
+        dl = math.radians(float(r["lon2"]) - float(r["lon1"]))
+        a = math.sin((p2 - p1) / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+        return 2 * 6371000 * math.asin(math.sqrt(a))
+
+    # 1. Source contrôlée, seuls les « confirmé » intégrés.
+    verifie("source : 12 « confirmé » (moyenne des deux sources, écart < 300 m, région de Dakar)",
+            len(confirmes) == 12 and all(
+                abs(float(r["lat"]) - (float(r["lat1"]) + float(r["lat2"])) / 2) < 1e-5
+                and abs(float(r["lon"]) - (float(r["lon1"]) + float(r["lon2"])) / 2) < 1e-5
+                and ecart(r) < 300 and 14.55 <= float(r["lat"]) <= 14.9 and -17.56 <= float(r["lon"]) <= -17.1
+                for r in confirmes), [r["nom"] for r in confirmes])
+    attendus = ["Sicap Baobabs", "HLM 2", "HLM 3", "HLM 4", "HLM 6", "Liberté 2", "Liberté 3", "Liberté 4",
+                "Unité 12", "Unité 14", "Unité 25", "Unité 26"]
+    verifie("corrections : exactement les 12 confirmés, « mesurée (2 sources) », positions de la source",
+            [r["lieu"] for r in integres] == attendus
+            and all(r["position"] == "mesurée (2 sources)" for r in integres)
+            and {(r["lat"], r["lon"]) for r in integres} == {(r["lat"], r["lon"]) for r in confirmes}
+            and list(LIEUX_QUARTIERS_NUMEROTES) == attendus, [r["lieu"] for r in integres])
+
+    # 2. Reconnus à l'écrit.
+    for lieu in attendus:
+        local = extract_local(f"maa ngi {lieu} dama bëgg dem Colobane")
+        verifie(f"écrit : « maa ngi {lieu} … » -> départ {lieu}", local["depart"] == lieu, local)
+
+    # 3. Reconnus dans des transcriptions types (numéro en français).
+    for phrase, depart, arrivee in (
+        ("maa ngi HLM deux dama bëgg dem Sicap Baobab", "HLM 2", "Sicap Baobabs"),
+        ("maa ngi liberté trois dama bëgg dem Colobane", "Liberté 3", "Colobane"),
+        ("maa ngi unité douze dama bëgg dem Sandaga", "Unité 12", "Sandaga"),
+        ("maa ngi Baobab dama bëgg dem Parcelles unité vingt-six", "Sicap Baobabs", "Unité 26"),
+        ("maa ngi Sicap Liberté quatre dama bëgg dem HLM six", "Liberté 4", "HLM 6"),
+        ("maa ngi hlm trois dama bëgg dem unité quatorze", "HLM 3", "Unité 14"),
+        ("maa ngi unité vingt-cinq dama bëgg dem Liberté deux", "Unité 25", "Liberté 2"),
+    ):
+        local = extract_local(phrase)
+        verifie(f"parlé : « {phrase} » -> {depart} -> {arrivee}",
+                (local["depart"], local["arrivee"]) == (depart, arrivee), local)
+
+    # 4. Un trajet ou un message honnête, jamais un arrêt inventé.
+    os.environ["GUINDIMA_SANS_MODELES"] = "1"
+    app = _charger_module(RACINE / "app.py", "app_guindima_lot_q2")
+    app.MATCHER = _matcher_hors_ligne()
+    app._client_llm = lambda: _ClientQuiLeve(lambda: TimeoutError("ne doit pas être appelé"))
+    for lieu in attendus:
+        arrivee = "Sandaga" if lieu.startswith("Unité") else "Colobane"
+        with contextlib.redirect_stdout(io.StringIO()):
+            quint, trouve = app._pipeline(f"maa ngi {lieu} dama bëgg dem {arrivee}", "", 0.0)
+        carte = quint[2]
+        ouvert = carte.split("<details class='autres-possibilites'", 1)[0]
+        texte = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", ouvert))
+        if trouve:
+            # À plus de 600 m, la carte dit la vraie distance (positions mesurées),
+            # jamais « cherche l'arrêt le plus proche » depuis ce lieu.
+            honnete = f"Monte à {lieu} :" not in texte and (
+                f"Monte à {lieu} — arrêt conseillé" in texte
+                or re.search(rf"\(à pied environ \d+ m depuis {re.escape(lieu)}\)", texte) is not None)
+        else:
+            honnete = "Lieu hors réseau" in carte or "Pas de trajet trouvé" in carte
+        verifie(f"{lieu} -> {arrivee} : {'trajet' if trouve else 'message'} honnête", honnete, texte[:260])
+
+    # 5. Les « à confirmer » ne deviennent pas des lieux nouveaux.
+    noms_a_confirmer = {"HLM 1", "Amitié 1", "Amitié 3", "Sicap Amitié 1", "Sicap Amitié 3", "Unité 1", "Unité 2",
+                        "Unité 4", "Unité 6", "Cambérène 1", "Sacré-Cœur 2", "Dieuppeul 1", "Dieuppeul 2",
+                        "Dieuppeul 4", "Hamo 1", "Hamo 2"}
+    verifie("les 14 « à confirmer » ne sont pas dans les corrections",
+            not ({r["nom"] for r in a_confirmer} & {r["lieu"] for r in integres}) and len(a_confirmer) == 14)
+    for phrase in ("maa ngi HLM un dama bëgg dem Colobane", "maa ngi Amitié 1 dama bëgg dem Colobane",
+                   "maa ngi unité un dama bëgg dem Colobane", "maa ngi unité six dama bëgg dem Colobane",
+                   "maa ngi Sacré-Cœur deux dama bëgg dem Colobane", "maa ngi Dieuppeul quatre dama bëgg dem Colobane",
+                   "maa ngi Hamo deux dama bëgg dem Colobane", "maa ngi Cambérène un dama bëgg dem Colobane"):
+        depart = extract_local(phrase)["depart"]
+        verifie(f"à confirmer : « {phrase[8:28]}… » n'est pas un lieu numéroté nouveau",
+                depart not in noms_a_confirmer and depart not in attendus, depart)
+
+    # 6. L'existant ne bouge pas.
+    local = extract_local("maa ngi liberté cinq dama bëgg dem liberté six")
+    verifie("Liberté 5 -> Liberté 6 inchangé", (local["depart"], local["arrivee"]) == ("Liberté 5", "Liberté 6"), local)
+    verifie("« Liberté 6 » vaut toujours « 2 Voies Liberté 6 », « Liberté 2 » plus du tout",
+            score("Liberté 6", "2 Voies Liberté 6") > 0 and score("Liberté 2", "2 Voies Liberté 6") == 0)
+    local = extract_local("maa ngi unité quinze dama bëgg dem Colobane")
+    verifie("Unité 15 inchangé (arrêt existant)", local["depart"] == "Unité 15", local)
+    verifie("Palais 2 et Cambérène 2 gardent leur nom exact",
+            score("Palais 2", "Palais 2") == 1.0 and score("Cambérène 2", "Cambérène 2") == 1.0)
+    return echecs, total
+
+
 if __name__ == "__main__":
     # La console Windows (cp1252) ne sait pas afficher certains caractères (⚠️, ñ).
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -11468,6 +11593,7 @@ if __name__ == "__main__":
         echecs_g2, total_g2 = test_lot_g2_nouvelle_tentative_gpu()
         echecs_t7, total_t7 = test_lot_t7_maa_ngi_et_traduction()
         echecs_d1, total_d1 = test_lot_d1_affichage_et_lignes_nommees()
+        echecs_q2, total_q2 = test_lot_q2_quartiers_numerotes()
         echecs = (
             test_local()
             + echecs_partage
@@ -11540,6 +11666,7 @@ if __name__ == "__main__":
             + echecs_g2
             + echecs_t7
             + echecs_d1
+            + echecs_q2
         )
         # +1 « tata » jamais un lieu, +1 « siis » jamais un lieu, +1 cas compagnie réelle.
         total = (
@@ -11613,6 +11740,7 @@ if __name__ == "__main__":
             + total_g2
             + total_t7
             + total_d1
+            + total_q2
             + (
                 len(TRAJETS)
                 + len(TRAJETS_COMPAGNIE)

@@ -18,7 +18,9 @@ Sources, de la plus sûre à la moins sûre :
    data/reference/lignes_reference.csv : la liste officielle des arrêts de
    chaque ligne (nom seul : position « absente ») ;
 5. data/lieux_geo.csv : point de quartier précalculé, toujours « estimée »
-   (ce n'est pas un arrêt mesuré).
+   (ce n'est pas un arrêt mesuré) ;
+6. data/corrections/lieux_quartiers_numerotes.csv (lot Q2) : quartiers
+   confirmés par deux sources, position « mesurée ».
 
 Usage (PowerShell) :
     $env:PYTHONIOENCODING='utf-8'
@@ -170,6 +172,12 @@ def charger_sources() -> list[dict]:
                     sources.append({"nom": morceau.strip(),
                                     "fichier": "data/reference/lignes_reference.csv (liste officielle, nom seul)",
                                     "position": "absente", "lignes": set()})
+    chemin_q2 = RACINE / "data" / "corrections" / "lieux_quartiers_numerotes.csv"
+    if chemin_q2.exists():
+        for r in csv.DictReader(open(chemin_q2, encoding="utf-8-sig")):
+            mesuree = (r.get("position") or "").startswith("mesurée") and r.get("lat")
+            sources.append({"nom": r["lieu"], "fichier": "data/corrections/lieux_quartiers_numerotes.csv",
+                            "position": "mesurée" if mesuree else "estimée", "lignes": set()})
     for r in csv.DictReader(open(RACINE / "data" / "lieux_geo.csv", encoding="utf-8")):
         sources.append({"nom": r["lieu"], "fichier": "data/lieux_geo.csv",
                         "position": "estimée" if r.get("lat") else "absente", "lignes": set()})

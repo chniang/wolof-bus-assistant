@@ -424,6 +424,12 @@ def _score_nom(requete: str, arret: str) -> float:
     for nom, precisions in HOMONYMES.items():
         if nom in q and nom in s and any(m in s for m in precisions) and not any(m in q for m in precisions):
             return 0.0
+    # Lot Q2 : un numéro de quartier suit son quartier. « Liberté 2 » n'est pas
+    # « 2 Voies Liberté 6 » : le 2 y est le nombre de voies, et Liberté porte 6.
+    for i, mot in enumerate(q):
+        if i and mot.isdigit() and not q[i - 1].isdigit() and q[i - 1] in s:
+            if not any(s[j] == q[i - 1] and j + 1 < len(s) and s[j + 1] == mot for j in range(len(s))):
+                return 0.0
     brut = _score_brut(tuple(q), tuple(s))
     # Une rue ou une route qui porte le nom d'un quartier (« Route de Rufisque »)
     # n'est pas ce quartier : on la note moins bien qu'un vrai arrêt.

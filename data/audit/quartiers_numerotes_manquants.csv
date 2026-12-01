@@ -3,17 +3,17 @@ Sacré-Cœur,1,Sacré-Cœur 1,oui,Sacré-Cœur 1 (quartier de l'arrêt Piste d'E
 Sacré-Cœur,2,Sacré-Cœur 2,non,,,absente
 Sacré-Cœur,3,Sacré-Cœur 3,oui,Sacré Coeur 3 (quartier de l'arrêt JVC) ; Sacré Coeur 3 Pyrotechnie (quartier de l'arrêt Sacré-Cœur) ; Sacré Coeur 3 Pyrotechnie (quartier de l'arrêt Sacré Cœur) ; Sacré Coeur 3 (quartier de l'arrêt Boulangerie Jaune),data/arrets_geo.csv (colonne quartier),mesurée
 Liberté,1,Liberté 1,oui,Liberté 1,data/sources/osm_bus_dakar/arrets_osm.csv,mesurée
-Liberté,2,Liberté 2,non,,,absente
-Liberté,3,Liberté 3,non,,,absente
-Liberté,4,Liberté 4,non,,,absente
+Liberté,2,Liberté 2,oui,Liberté 2,data/corrections/lieux_quartiers_numerotes.csv,mesurée
+Liberté,3,Liberté 3,oui,Liberté 3,data/corrections/lieux_quartiers_numerotes.csv,mesurée
+Liberté,4,Liberté 4,oui,Liberté 4,data/corrections/lieux_quartiers_numerotes.csv,mesurée
 Liberté,5,Liberté 5,oui,Liberté 5 ; Terminus Liberté 5 (Dieuppeul) ; Terminus liberté 5 (Dieuppeul) ; Terminus Liberté 5,data/itineraires_dakar.csv,mesurée
 Liberté,6,Liberté 6,oui,Arret Liberte 6 ; Arret Liberté 6 ; Arret Terrain liberté 6 ; Arret brioche dorée Liberté 6,data/sources/osm_bus_dakar/arrets_osm.csv,mesurée
 HLM,1,HLM 1,non,,,absente
-HLM,2,HLM 2,non,,,absente
-HLM,3,HLM 3,non,,,absente
-HLM,4,HLM 4,non,,,absente
+HLM,2,HLM 2,oui,HLM 2,data/corrections/lieux_quartiers_numerotes.csv,mesurée
+HLM,3,HLM 3,oui,HLM 3,data/corrections/lieux_quartiers_numerotes.csv,mesurée
+HLM,4,HLM 4,oui,HLM 4,data/corrections/lieux_quartiers_numerotes.csv,mesurée
 HLM,5,HLM 5,oui,HLM 5 (quartier de l'arrêt Marché HLM) ; Marché HLM 5 (quartier de l'arrêt Marché HLM),data/corrections/corrections_geo_ddd_proposees.csv (adresse Nominatim),estimée
-HLM,6,HLM 6,non,,,absente
+HLM,6,HLM 6,oui,HLM 6,data/corrections/lieux_quartiers_numerotes.csv,mesurée
 Parcelles Assainies (unités),1,Unité 1,non,,,absente
 Parcelles Assainies (unités),2,Unité 2,oui,Unités 5-6-4-3-2,"data/reference/lignes_reference.csv (liste officielle, nom seul)",absente
 Parcelles Assainies (unités),3,Unité 3,oui,Unité 3 Cinéma ; Unités 5-6-4-3-2,data/itineraires_dakar.csv,estimée
@@ -25,9 +25,9 @@ Parcelles Assainies (unités),8,Unité 8,oui,Arret PA U08 ; Unite 8 (quartier de
 Parcelles Assainies (unités),9,Unité 9,oui,Unités 09 10 15,data/corrections/corrections_geo_ddd_proposees.csv,estimée
 Parcelles Assainies (unités),10,Unité 10,oui,Unités 09 10 15 ; Unités 10-11-7-8,data/corrections/corrections_geo_ddd_proposees.csv,estimée
 Parcelles Assainies (unités),11,Unité 11,oui,Unite 11 (quartier de l'arrêt Unité 11) ; Unité 11 ; Unite 11 (quartier de l'arrêt Route de l'Église) ; Unités 10-11-7-8,data/corrections/corrections_geo_ddd_proposees.csv (adresse Nominatim),estimée
-Parcelles Assainies (unités),12,Unité 12,non,,,absente
+Parcelles Assainies (unités),12,Unité 12,oui,Unité 12,data/corrections/lieux_quartiers_numerotes.csv,mesurée
 Parcelles Assainies (unités),13,Unité 13,oui,Arrêt PA U 13,data/sources/osm_bus_dakar/arrets_osm.csv,mesurée
-Parcelles Assainies (unités),14,Unité 14,non,,,absente
+Parcelles Assainies (unités),14,Unité 14,oui,Unité 14,data/corrections/lieux_quartiers_numerotes.csv,mesurée
 Parcelles Assainies (unités),15,Unité 15,oui,Unité 15 ; Unite 15 (quartier de l'arrêt Unité 15) ; Unités 09 10 15,data/itineraires_dakar.csv,mesurée
 Parcelles Assainies (unités),16,Unité 16,oui,Arrêt Parcelles U16,data/sources/osm_bus_dakar/arrets_osm.csv,mesurée
 Parcelles Assainies (unités),17,Unité 17,oui,Arrêt PA U17 ; Arrêt Parcelles U17 ; unite 17 (quartier de l'arrêt Parcelles Assainies) ; unite 17 (quartier de l'arrêt Caserne Sapeurs Pompiers Parcelles),data/sources/osm_bus_dakar/arrets_osm.csv,mesurée
@@ -38,8 +38,8 @@ Parcelles Assainies (unités),21,Unité 21,oui,Arrêt PA U21,data/sources/osm_bu
 Parcelles Assainies (unités),22,Unité 22,oui,Unite 22 (quartier de l'arrêt Police Parcelles) ; Unite 22 (quartier de l'arrêt Police des Parcelles Assainies) ; Unités 22 24,data/arrets_geo.csv (colonne quartier),mesurée
 Parcelles Assainies (unités),23,Unité 23,oui,Arrêt PA U23 ; Unite 23 (quartier de l'arrêt Hlm Grand Médine),data/sources/osm_bus_dakar/arrets_osm.csv,mesurée
 Parcelles Assainies (unités),24,Unité 24,oui,Arrêt PA U24 ; Unités 22 24,data/sources/osm_bus_dakar/arrets_osm.csv,mesurée
-Parcelles Assainies (unités),25,Unité 25,oui,U.25,"data/reference/lignes_reference.csv (liste officielle, nom seul)",absente
-Parcelles Assainies (unités),26,Unité 26,oui,U.26,"data/reference/lignes_reference.csv (liste officielle, nom seul)",absente
+Parcelles Assainies (unités),25,Unité 25,oui,Unité 25 ; U.25,data/corrections/lieux_quartiers_numerotes.csv,mesurée
+Parcelles Assainies (unités),26,Unité 26,oui,Unité 26 ; U.26,data/corrections/lieux_quartiers_numerotes.csv,mesurée
 Dieuppeul,1,Dieuppeul 1,non,,,absente
 Dieuppeul,2,Dieuppeul 2,non,,,absente
 Dieuppeul,3,Dieuppeul 3,oui,CEM Dieuppeul 3,data/corrections/corrections_geo_ddd_proposees.csv,estimée
@@ -63,7 +63,7 @@ HLM,-,HLM Grand Yoff,oui,HLM Grand Yoff ; Hlm Grand Yoff (quartier de l'arrêt R
 HLM,-,HLM Grand Médine,oui,Arrêt croisement Diamalaye-HLM Grand Medine ; Route HLM Grand Médine ; Hlm Grand Médine ; HLM Grand Médine,data/sources/osm_bus_dakar/arrets_osm.csv,mesurée
 Grand Yoff,-,Grand Yoff,oui,Grand Yoff ; Grand-Yoff ; HLM Grand Yoff ; Marché Grand Yoff,data/itineraires_dakar.csv,mesurée
 Castors,-,Castors,oui,Auchan Castor ; Castors ; Station Castor ; Station Castors,data/sources/osm_bus_dakar/arrets_osm.csv,mesurée
-Sicap,-,Sicap Baobabs,non,,,absente
+Sicap,-,Sicap Baobabs,oui,Sicap Baobabs,data/corrections/lieux_quartiers_numerotes.csv,mesurée
 Sicap,-,Sicap Mermoz,oui,Deuxième porte Mermoz ; Mermoz ; Mermoz Rond-Point Cheikh Bethio ; Cité Sipres Mermoz (quartier de l'arrêt Sipres),data/sources/osm_bus_dakar/arrets_osm.csv,mesurée
 Cité Keur Gorgui,-,Cité Keur Gorgui,oui,Cité Keur Gorgui ; Rond Point Cité Keur Gorgui (quartier de l'arrêt Cité Keur Gorgui),data/corrections/corrections_geo_ddd_proposees.csv,estimée
 Grand Dakar,-,Grand Dakar,oui,Grand Dakar ; Rue 10 Grand Dakar ; Commune de Grand-Dakar (quartier de l'arrêt Rond-Point Jet d'Eau) ; Commune de Grand-Dakar (quartier de l'arrêt Maison du Parti),data/itineraires_dakar.csv,mesurée

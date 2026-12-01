@@ -37,6 +37,8 @@ except ImportError:  # pragma: no cover
 DATA = Path(__file__).resolve().parents[2] / "data"
 ARRETS_GEO = DATA / "arrets_geo.csv"
 LIEUX_GEO = DATA / "lieux_geo.csv"
+# Lot Q2 : quartiers numérotés confirmés par deux sources (même format : lieu, lat, lon).
+LIEUX_QUARTIERS = DATA / "corrections" / "lieux_quartiers_numerotes.csv"
 ITINERAIRES_CSV = DATA / "itineraires_dakar.csv"
 CACHE_LIEUX = DATA / "sources" / "cache_lieux_nominatim.json"
 
@@ -329,6 +331,8 @@ class LieuxGeo:
         self._lieux: dict[str, tuple[float, float]] = {}
         self._absents: set[str] = set()
         self._lire_lieux(lieux_geo)
+        if lieux_geo == LIEUX_GEO:
+            self._lire_lieux(LIEUX_QUARTIERS)
         # Positions revues (data/corrections/positions_corrigees.csv et
         # positions_estimees.csv) : les mêmes que le moteur v2. AIBD était à
         # Grand Yoff dans arrets_geo.csv ET dans lieux_geo.csv.

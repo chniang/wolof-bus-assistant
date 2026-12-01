@@ -1,0 +1,13 @@
+lieu,lat,lon,position,source,date
+Sicap Baobabs,14.70766,-17.46352,mesurée (2 sources),"Google Maps + Wikimapia, écart 107 m (data/sources/quartiers_numerotes_positions.csv, « Sicap Baobabs »)",2026-12-01
+HLM 2,14.71446,-17.44458,mesurée (2 sources),"OpenStreetMap (Nominatim) + Google Maps, écart 112 m (data/sources/quartiers_numerotes_positions.csv, « HLM 2 »)",2026-12-01
+HLM 3,14.71217,-17.44401,mesurée (2 sources),"OpenStreetMap (Nominatim) + Google Maps, écart 115 m (data/sources/quartiers_numerotes_positions.csv, « HLM 3 »)",2026-12-01
+HLM 4,14.71011,-17.44432,mesurée (2 sources),"OpenStreetMap (Nominatim) + Google Maps, écart 221 m (data/sources/quartiers_numerotes_positions.csv, « HLM 4 »)",2026-12-01
+HLM 6,14.70415,-17.44534,mesurée (2 sources),"OpenStreetMap (Nominatim) + Google Maps, écart 160 m (data/sources/quartiers_numerotes_positions.csv, « HLM 6 »)",2026-12-01
+Liberté 2,14.71328,-17.45880,mesurée (2 sources),"Google Maps + Wikimapia, écart 255 m (data/sources/quartiers_numerotes_positions.csv, « Sicap Liberté 2 »)",2026-12-01
+Liberté 3,14.71659,-17.45349,mesurée (2 sources),"Google Maps + Wikimapia, écart 110 m (data/sources/quartiers_numerotes_positions.csv, « Sicap Liberté 3 »)",2026-12-01
+Liberté 4,14.71987,-17.45919,mesurée (2 sources),"OpenStreetMap (Nominatim) + Google Maps, écart 16 m (data/sources/quartiers_numerotes_positions.csv, « Sicap Liberté 4 »)",2026-12-01
+Unité 12,14.76252,-17.43932,mesurée (2 sources),"OpenStreetMap (Nominatim) + Google Maps, écart 64 m (data/sources/quartiers_numerotes_positions.csv, « Parcelles Assainies Unité 12 »)",2026-12-01
+Unité 14,14.75257,-17.43793,mesurée (2 sources),"OpenStreetMap (Nominatim) + Google Maps, écart 63 m (data/sources/quartiers_numerotes_positions.csv, « Parcelles Assainies Unité 14 »)",2026-12-01
+Unité 25,14.75143,-17.44842,mesurée (2 sources),"OpenStreetMap (Nominatim) + Wikimapia, écart 56 m (data/sources/quartiers_numerotes_positions.csv, « Parcelles Assainies Unité 25 »)",2026-12-01
+Unité 26,14.75372,-17.45223,mesurée (2 sources),"OpenStreetMap (Nominatim) + Google Maps, écart 15 m (data/sources/quartiers_numerotes_positions.csv, « Parcelles Assainies Unité 26 »)",2026-12-01
