@@ -64,6 +64,7 @@ from app.apparence import (  # noqa: E402
 from app.accueil import confidentialite, sections_accueil  # noqa: E402
 from app.cartes import titre_autre_possibilite, titre_autre_possibilite_texte, titre_section  # noqa: E402
 from app.limites import JOUR, MINUTE, LimiteDebit, LimiteParClient, cle_client, entier_env  # noqa: E402
+from intent.ligne_nommee import ligne_nommee, numeros_du_bus  # noqa: E402
 from app.partage import (  # noqa: E402
     bouton_partage,
     bouton_texte,
@@ -1029,6 +1030,70 @@ def _octets_plan(plans: tuple[list, list]) -> tuple[bytes | None, bytes | None]:
     return tuple(
         assembler([chemin for chemin, _ in plan], [pause for _, pause in plan[:-1]]) if plan else None
         for plan in plans
+    )
+
+
+def _numeros_de_la_proposition(proposition: tuple[str, dict]) -> set[int]:
+    genre, trajet = proposition
+    bus = [trajet] if genre == "ligne" else (trajet.get("etapes") or [trajet["etape_1"], trajet["etape_2"]])
+    return {n for n in (numeros_du_bus(b.get("ligne")) for b in bus) if n is not None}
+
+
+def _avant(resultat: dict, genre: str, trajet: dict) -> dict:
+    """Une copie du résultat où cette proposition passe en premier (voix comprise)."""
+    nouveau = dict(resultat)
+    lignes = list(resultat.get("lignes") or [])
+    correspondances = list(resultat.get("correspondances") or [])
+    trajets_2 = list(resultat.get("trajets_2") or [])
+    nouveau.update(lignes=lignes, correspondances=correspondances, trajets_2=trajets_2)
+    ordre = list(resultat.get("ordre") or [])
+    if genre == "t2":
+        trajets_2.insert(0, trajets_2.pop(trajets_2.index(trajet)))
+        return nouveau
+    liste = lignes if genre == "ligne" else correspondances
+    index = next(i for i, t in enumerate(liste) if t is trajet)
+    if not ordre and (genre == "ligne" or not lignes):
+        liste.insert(0, liste.pop(index))
+        return nouveau
+    if not ordre:
+        ordre = [("ligne", i) for i in range(len(lignes))] + [("corr", i) for i in range(len(correspondances))]
+    nouveau["ordre"] = [(genre, index)] + [entree for entree in ordre if entree != (genre, index)]
+    return nouveau
+
+
+def _ligne_demandee(
+    phrase: str, resultat: dict, depart: str, arrivee: str, compagnies: set[str] | None = None
+) -> tuple[dict, str]:
+    """Lot D1 : la ligne nommée par l'usager en premier, ou une note si elle ne fait pas le trajet.
+
+    Jamais rien d'inventé : la ligne passe en tête seulement si le moteur la
+    trouve entre ces deux lieux (parmi les propositions, ou en bus direct).
+    """
+    numero = ligne_nommee(phrase)
+    if numero is None or not propositions(resultat):
+        return resultat, ""
+    for index, proposition in enumerate(propositions(resultat)):
+        if numero in _numeros_de_la_proposition(proposition):
+            return (resultat if index == 0 else _avant(resultat, *proposition)), ""
+    trouve = None
+    if hasattr(MATCHER, "direct_par_ligne"):
+        try:
+            trouve = MATCHER.direct_par_ligne(depart, arrivee, numero, compagnies)
+        except Exception as exc:  # garde-fou : la réponse normale reste
+            print(f"[ligne] recherche de la ligne {numero} impossible ({type(exc).__name__})", flush=True)
+    if trouve is not None:
+        nouveau = dict(resultat)
+        nouveau["lignes"] = [trouve] + list(resultat.get("lignes") or [])
+        nouveau["found"] = True
+        if resultat.get("ordre"):
+            nouveau["ordre"] = [("ligne", 0)] + [
+                (genre, i + 1 if genre == "ligne" else i) for genre, i in resultat["ordre"]
+            ]
+        return nouveau, ""
+    return resultat, (
+        "<div class='note-ligne' style='color:#7A3E00;background:#FFF4E5;border:1.5px solid #E8A84A;"
+        "border-radius:12px;padding:8px 12px;margin:6px 0 10px;font-size:14px;'>"
+        f"La ligne {numero} ne fait pas ce trajet. Voici les bus qui le font.</div>"
     )
 
 
@@ -2179,6 +2244,11 @@ def _pipeline(
         if not exacte and (resultat["found"] or resultat.get("correspondances")):
             avertissement = _bandeau_autre_compagnie(compagnie, resultat)
     bandeau_compagnie = _bandeau_compagnie(compagnie_voix, compagnie_choix, mode=mode)
+    # Lot D1 : « dama bëgg jël bus bu cinquante et un » : la ligne nommée passe
+    # en premier si elle fait le trajet ; sinon une petite note le dit.
+    resultat, note_ligne = _ligne_demandee(
+        phrase, resultat, depart, arrivee, {compagnie} if compagnie else None
+    )
     trajets_2 = resultat.get("trajets_2") or []
     trouve = bool(
         resultat["found"]
@@ -2204,6 +2274,7 @@ def _pipeline(
         phrase,
         f"{depart} → {arrivee}",
         _note_lieux_en_plus(phrase, depart, arrivee)
+        + note_ligne
         + _carte(resultat, depart, arrivee, avertissement, bandeau_compagnie),
         _voix_wolof(
             resultat["lignes"],

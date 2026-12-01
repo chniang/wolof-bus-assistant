@@ -2970,8 +2970,9 @@ def test_compte_hugging_face() -> tuple[int, int]:
 
     partage = (RACINE / "src" / "app" / "partage.py").read_text(encoding="utf-8")
     transcribe = (RACINE / "src" / "asr" / "transcribe.py").read_text(encoding="utf-8")
+    # Lot D1 : le lien direct du Space (sans le cadre de huggingface.co).
     verifie("lien WhatsApp vers le Space PythonMindset",
-            'LIEN_APP = "https://huggingface.co/spaces/PythonMindset/guindima-ai"' in partage)
+            'LIEN_APP = "https://pythonmindset-guindima-ai.hf.space"' in partage)
     verifie("Whisper fine-tuné sous PythonMindset",
             'MODEL_WHISPER = "PythonMindset/whisper-small-wolof-dakar-essai3"' in transcribe)
     verifie("tests en ligne vers PythonMindset/guindima-ai", SPACE == "PythonMindset/guindima-ai")
@@ -9865,7 +9866,9 @@ def test_lot_c7_accueil() -> tuple[int, int]:
                 "qr-guindima" in html and 'viewBox="0 0 296 296"' in html
                 and "max-width: 180px" in apparence.CSS_GUINDIMA and "Scanne ou partage le lien à tes proches" in html)
         verifie("partage : lien wa.me sans numéro, vers l'app",
-                "https://wa.me/?text=" in html and "huggingface.co%2Fspaces%2FPythonMindset%2Fguindima-ai" in html)
+                # Lot D1 : le lien direct du Space.
+                "https://wa.me/?text=" in html and "pythonmindset-guindima-ai.hf.space" in html
+                and "huggingface.co%2Fspaces" not in html)
     verifie("questions : textes demandés",
             all(q in [x for x, _ in accueil.questions(True)] for q in (
                 "Quelles lignes sont couvertes ?", "Est-ce que c'est fiable ?", "Ma voix est-elle gardée ?",
@@ -11241,6 +11244,123 @@ def test_lot_t7_maa_ngi_et_traduction() -> tuple[int, int]:
     return echecs, total
 
 
+
+def test_lot_d1_affichage_et_lignes_nommees() -> tuple[int, int]:
+    """Lot D1 : globe au retour, haut de page, lien direct, rappel de lecture,
+    lignes nommées (français, wolof, chiffres), orthographe du lieu. Aucun réseau.
+    """
+    import contextlib
+    import io
+    import os
+    import re
+    from urllib.parse import unquote
+
+    from app import apparence
+    from app.partage import LIEN_APP, texte_partage_proposition
+    from intent.ligne_nommee import ligne_nommee
+
+    echecs = 0
+    total = 0
+
+    def verifie(nom: str, condition: bool, detail: object = "") -> None:
+        nonlocal echecs, total
+        total += 1
+        echecs += not condition
+        print(f"{'OK ' if condition else 'ÉCHEC'} | lot D1 {nom}")
+        if not condition and detail:
+            print(f"      {detail!r}")
+
+    os.environ["GUINDIMA_SANS_MODELES"] = "1"
+    app = _charger_module(RACINE / "app.py", "app_guindima_lot_d1")
+    app.MATCHER = _matcher_hors_ligne()
+    app._client_llm = lambda: _ClientQuiLeve(lambda: TimeoutError("ne doit pas être appelé"))
+
+    def pipeline(phrase: str):
+        with contextlib.redirect_stdout(io.StringIO()):
+            return app._pipeline(phrase, "", 0.0)
+
+    def ouvert(carte: str) -> str:
+        return carte.split("<details class='autres-possibilites'", 1)[0]
+
+    # 1. et 2. Globe au retour, haut de page.
+    js = apparence.globe_js()
+    verifie("globe : visibilitychange et pageshow remettent l'anneau à l'état initial",
+            "addEventListener('visibilitychange'" in js and "addEventListener('pageshow', reprendreAnneau)" in js
+            and "el.style.animation = 'none'" in js)
+    corps = js.split("function reprendreAnneau()", 1)[1].split("\n}\n", 1)[0]
+    verifie("globe : remise à zéro une fois par retour, jamais dans une boucle (lot C6)",
+            "setInterval" not in corps and "requestAnimationFrame" not in corps, corps)
+    head = apparence.HEAD_CLAIR
+    verifie("haut de page : history.scrollRestoration = « manual » puis retour en haut",
+            'window.history.scrollRestoration = "manual"' in head and "window.scrollTo(0, 0)" in head
+            and 'addEventListener("load"' in head)
+    verifie("haut de page : rien sur visibilitychange (changer d'onglet garde la position)",
+            "visibilitychange" not in head)
+
+    # 3. Lien direct : partage, QR, README.
+    direct = "https://pythonmindset-guindima-ai.hf.space"
+    verifie("lien direct dans le partage (LIEN_APP)", LIEN_APP == direct, LIEN_APP)
+    quint, _ = pipeline("Maa ngi Ouakam, bëgg naa dem Palais")
+    textes = [unquote(l) for l in re.findall(r"wa\.me/\?text=([^'\"]+)", quint[2])]
+    verifie("texte WhatsApp : lien direct, plus huggingface.co/spaces",
+            textes and direct in textes[0] and "huggingface.co/spaces" not in textes[0], textes)
+    generateur = (RACINE / "scripts" / "generer_qr.py").read_text(encoding="utf-8")
+    verifie("QR : le générateur encode LIEN_APP (le lien direct)",
+            "from app.partage import LIEN_APP" in generateur and "segno.make(LIEN_APP" in generateur)
+    readme = (RACINE / "README.md").read_text(encoding="utf-8")
+    verifie("README : démo en ligne sur le lien direct", f"**{direct}**" in readme)
+
+    # 4. Rappel de lecture.
+    verifie("rappel « ▶ Appuie sur lecture pour écouter la réponse » si play() est refusé",
+            "▶ Appuie sur lecture pour écouter la réponse" in js and ".catch(function () { rappelLecture(true); })" in js
+            and "addEventListener('playing', function () { rappelLecture(false); })" in js)
+
+    # 5. Numéros de ligne dits.
+    for phrase, attendu in (
+        ("dama bëgg jël bus bu cinquante et un", 51),
+        ("la cinquante et un", 51),
+        ("bus bu trente-trois", 33),
+        ("bus bu sinkant e un", 51),
+        ("bus bu trant trois", 33),
+        ("bus bu juróom fukk ak benn", 51),
+        ("bus bu juróom ñaar", 7),
+        ("ligne 48", 48),
+        ("bus bu 227", 227),
+        ("bus bu dem Pikine", None),
+        ("maa ngi Liberté 6", None),
+    ):
+        verifie(f"ligne nommée : « {phrase} » -> {attendu}", ligne_nommee(phrase) == attendu, ligne_nommee(phrase))
+    quint, _ = pipeline("maa ngi Ouakam dama bëgg jël bus bu juróom ñaar dem Palais")
+    verifie("« bus bu juróom ñaar » (wolof) : la Dem Dikk 7 en carte ouverte",
+            ">7<" in ouvert(quint[2]) and "TAF TAF" not in ouvert(quint[2]) and "ne fait pas ce trajet" not in quint[2])
+    quint, _ = pipeline("maa ngi Pikine dama bëgg jël bus bu karant wit dem Colobane")
+    verifie("« bus bu karant wit » (48, hors des 3 meilleures) : Tata 48 retrouvée et en premier",
+            "Tata AFTU" in ouvert(quint[2]) and ">48<" in ouvert(quint[2]) and "ne fait pas ce trajet" not in quint[2],
+            re.sub(r"<[^>]+>", " ", ouvert(quint[2]))[:300])
+    quint, _ = pipeline("maa ngi Ouakam dama bëgg jël bus bu cinquante et un dem Palais")
+    verifie("« bus bu cinquante et un » : « La ligne 51 ne fait pas ce trajet », résultat normal gardé",
+            "La ligne 51 ne fait pas ce trajet" in quint[2] and "TAF TAF" in ouvert(quint[2]))
+    quint, _ = pipeline("Maa ngi Ouakam, bëgg naa dem Palais")
+    verifie("sans ligne nommée : rien ne change (ni note, ni ordre)",
+            "ne fait pas ce trajet" not in quint[2] and "TAF TAF" in ouvert(quint[2]))
+
+    # 6. Orthographe du lieu.
+    quint, _ = pipeline("maa ngi Maristes dama bëgg dem Keur Mbaye Fall")
+    textes = [unquote(l) for l in re.findall(r"wa\.me/\?text=([^'\"]+)", quint[2])]
+    verifie("« Keur Mbaye Fall » affiché, plus « Keurmbaye Fall » (carte et partage)",
+            "Keur Mbaye Fall" in quint[2] and "Keurmbaye" not in quint[2]
+            and textes and "Keurmbaye" not in textes[0], re.findall(r"Keur ?mbaye[^<]{0,20}", quint[2], re.I))
+    verifie("noms du réseau inchangés (positions) : seul l'affichage suit le lieu",
+            any(e.get("descend_a_reseau") == "Keurmbaye Fall"
+                for c in app._recherche("Maristes", "Keur Mbaye Fall", "").get("correspondances") or []
+                for e in (c["etape_1"], c["etape_2"]))
+            or any(l.get("descend_a_reseau") == "Keurmbaye Fall"
+                   for l in app._recherche("Maristes", "Keur Mbaye Fall", "").get("lignes") or []))
+    verifie("partage d'une proposition : lien direct", direct in texte_partage_proposition(
+        "A", "B", ("ligne", {"ligne": "Ligne 7", "compagnie": "Dakar Dem Dikk", "monte_a": "A", "descend_a": "B"})))
+    return echecs, total
+
+
 if __name__ == "__main__":
     # La console Windows (cp1252) ne sait pas afficher certains caractères (⚠️, ñ).
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -11322,6 +11442,7 @@ if __name__ == "__main__":
         echecs_t6, total_t6 = test_lot_t6_une_carte_ouverte()
         echecs_g2, total_g2 = test_lot_g2_nouvelle_tentative_gpu()
         echecs_t7, total_t7 = test_lot_t7_maa_ngi_et_traduction()
+        echecs_d1, total_d1 = test_lot_d1_affichage_et_lignes_nommees()
         echecs = (
             test_local()
             + echecs_partage
@@ -11393,6 +11514,7 @@ if __name__ == "__main__":
             + echecs_t6
             + echecs_g2
             + echecs_t7
+            + echecs_d1
         )
         # +1 « tata » jamais un lieu, +1 « siis » jamais un lieu, +1 cas compagnie réelle.
         total = (
@@ -11465,6 +11587,7 @@ if __name__ == "__main__":
             + total_t6
             + total_g2
             + total_t7
+            + total_d1
             + (
                 len(TRAJETS)
                 + len(TRAJETS_COMPAGNIE)

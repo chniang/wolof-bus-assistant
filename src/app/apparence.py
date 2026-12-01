@@ -129,6 +129,16 @@ HEAD_CLAIR = """
   } catch (e) {}
 })();
 (function () {
+  // Lot D1 : au chargement et au rechargement, l'app s'ouvre en haut (le
+  // navigateur la rouvrait là où on l'avait quittée, en bas). Changer
+  // d'onglet du téléphone puis revenir ne recharge rien : la position reste.
+  try {
+    if ("scrollRestoration" in window.history) { window.history.scrollRestoration = "manual"; }
+    window.scrollTo(0, 0);
+    window.addEventListener("load", function () { window.scrollTo(0, 0); });
+  } catch (e) {}
+})();
+(function () {
   try {
     var adresse = new URL(window.location.href);
     if (adresse.searchParams.get("__theme") !== "light") {
@@ -1044,6 +1054,60 @@ dessiner(0);
 window.addEventListener('resize', function () { dimensionner(); dessiner(0); });
 lent.addEventListener('change', function () { dessiner(0); });
 window.requestAnimationFrame(boucle);
+
+// Lot D1 : au retour sur l'app (Chrome met les animations en pause en
+// arrière-plan), l'anneau et son animation repartent de l'état initial.
+// Une seule remise à zéro par retour, jamais en boucle (tremblement, lot C6).
+function reprendreAnneau() {
+  if (!document.body.contains(element)) { return; }
+  [toile, bouton].forEach(function (el) {
+    if (!el) { return; }
+    el.style.animation = 'none';
+    void el.offsetWidth;
+    el.style.animation = '';
+  });
+  dimensionner();
+  dessiner(performance.now());
+}
+document.addEventListener('visibilitychange', function () {
+  if (!document.hidden) { reprendreAnneau(); }
+});
+window.addEventListener('pageshow', reprendreAnneau);
+
+// Lot D1 : Chrome sur téléphone bloque souvent la lecture automatique. Si la
+// lecture échoue, un rappel court sous le lecteur ; il disparaît dès que le
+// son joue. Le DOM n'est écrit qu'au changement de réponse, pas en boucle.
+const RAPPEL_LECTURE = '▶ Appuie sur lecture pour écouter la réponse';
+let sonSuivi = '';
+function rappelLecture(montrer) {
+  const voix = document.getElementById('voix_guindima');
+  if (!voix) { return; }
+  let rappel = document.getElementById('rappel_lecture_guindima');
+  if (!montrer) { if (rappel) { rappel.remove(); } return; }
+  if (rappel) { return; }
+  rappel = document.createElement('p');
+  rappel.id = 'rappel_lecture_guindima';
+  rappel.className = 'rappel-lecture';
+  rappel.textContent = RAPPEL_LECTURE;
+  rappel.style.cssText = 'margin:6px 0 0;font-size:15px;font-weight:700;color:#0B6B37;';
+  voix.insertAdjacentElement('afterend', rappel);
+}
+const suiviSon = setInterval(function () {
+  if (!document.body.contains(element)) { clearInterval(suiviSon); return; }
+  const audio = document.querySelector('#voix_guindima audio');
+  const src = audio ? (audio.getAttribute('src') || '') : '';
+  if (!audio || !src || src === sonSuivi) { return; }
+  sonSuivi = src;
+  rappelLecture(false);
+  audio.addEventListener('playing', function () { rappelLecture(false); });
+  window.setTimeout(function () {
+    if (!audio.paused) { return; }
+    const essai = audio.play();
+    if (essai && essai.catch) {
+      essai.then(function () { rappelLecture(false); }).catch(function () { rappelLecture(true); });
+    }
+  }, 900);
+}, 500);
 """
 
 

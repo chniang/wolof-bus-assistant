@@ -19,7 +19,7 @@ Développé par Cheikh Niang — TECH INNOV (Dakar)
 
 [![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![Gradio 6.28](https://img.shields.io/badge/Gradio-6.28-F97316?logo=gradio&logoColor=white)](https://www.gradio.app/)
-[![Hugging Face - Live demo](https://img.shields.io/badge/Hugging%20Face-Live%20demo-FFD21E?logo=huggingface&logoColor=white)](https://huggingface.co/spaces/PythonMindset/guindima-ai)
+[![Hugging Face - Live demo](https://img.shields.io/badge/Hugging%20Face-Live%20demo-FFD21E?logo=huggingface&logoColor=white)](https://pythonmindset-guindima-ai.hf.space)
 [![ASR Kiriku-Wolof-ASR](https://img.shields.io/badge/ASR-Kiriku--Wolof--ASR-8CAAE6)](#-comment-lapp-utilise-les-modèles)
 [![Voice Oolel-Voices](https://img.shields.io/badge/Voice-Oolel--Voices-FF7F7F)](#-comment-lapp-utilise-les-modèles)
 [![License All rights reserved](https://img.shields.io/badge/License-All%20rights%20reserved-yellow)](LICENSE)
@@ -70,7 +70,7 @@ L'écran reprend le trajet en cartes simples, en français. L'app est pensée po
 
 **Liens :**
 
-- 🌐 **Démo en ligne :** **https://huggingface.co/spaces/PythonMindset/guindima-ai**
+- 🌐 **Démo en ligne :** **https://pythonmindset-guindima-ai.hf.space** (page du Space : https://huggingface.co/spaces/PythonMindset/guindima-ai)
 - 💻 **Code :** **https://github.com/chniang/wolof-bus-assistant**
 
 Le moteur d'itinéraires v2 et la voix native Oolel (873 réponses pré-générées)

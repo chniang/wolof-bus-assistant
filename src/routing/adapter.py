@@ -1153,7 +1153,98 @@ def chercher_v2(
             "ordre": ordre,
         }
     )
+    graphie_des_lieux(resultat, depart, arrivee)
     return resultat
+
+
+def _cle_graphie(nom: object) -> str:
+    """« Keurmbaye Fall », « Keur Mbaye Fall », « keur-mbaye fall » : la même clé."""
+    return re.sub(r"[\s\-]+", "", str(nom or "")).casefold()
+
+
+def graphie_des_lieux(resultat: dict, depart: str, arrivee: str) -> None:
+    """Lot D1 : un arrêt qui ne diffère du lieu dit que par les espaces, les tirets
+    ou les majuscules s'écrit comme le lieu (« Keurmbaye Fall » -> « Keur Mbaye
+    Fall »), sur la carte, la transition et le partage. Les noms du réseau
+    (``*_reseau``) ne changent pas : ils servent aux positions.
+    """
+
+    graphies = {_cle_graphie(lieu): lieu for lieu in (depart, arrivee) if lieu}
+    if not graphies:
+        return
+
+    def lieu_ou(nom):
+        return graphies.get(_cle_graphie(nom), nom) if isinstance(nom, str) and nom else nom
+
+    etapes = list(resultat.get("lignes") or [])
+    for corr in resultat.get("correspondances") or []:
+        corr["changement"] = lieu_ou(corr.get("changement"))
+        etapes += [corr.get("etape_1") or {}, corr.get("etape_2") or {}]
+    for trajet in resultat.get("trajets_2") or []:
+        trajet["changements"] = [lieu_ou(c) for c in trajet.get("changements") or []]
+        etapes += list(trajet.get("etapes") or [])
+    for etape in etapes:
+        for cle in ("monte_a", "descend_a"):
+            if cle in etape:
+                etape[cle] = lieu_ou(etape[cle])
+        if etape.get("arrets_trajet"):
+            etape["arrets_trajet"] = [lieu_ou(a) for a in etape["arrets_trajet"]]
+    for cle in ("depart_matched", "arrivee_matched"):
+        if resultat.get(cle):
+            resultat[cle] = lieu_ou(resultat[cle])
+
+
+def direct_par_ligne(matcher, depart: str, arrivee: str, numero: int, compagnies=None) -> dict | None:
+    """Lot D1 : le bus direct de la ligne ``numero`` entre les deux lieux, ou None.
+
+    Même résolution des lieux et mêmes règles que les directs de ``chercher_v2``
+    (arrêts du lieu et arrêts proches sûrs) : l'usager a nommé la ligne, on la
+    cherche même si elle n'était pas parmi les trois meilleures.
+    """
+
+    try:
+        from intent.ligne_nommee import numeros_du_bus
+    except ImportError:  # pragma: no cover
+        from ..intent.ligne_nommee import numeros_du_bus
+
+    dep = _resoudre(matcher, depart or "")
+    arr = _resoudre(matcher, arrivee or "")
+    if not dep["valide"] or not arr["valide"]:
+        return None
+    try:
+        trips = _ENGINE.find_trips(
+            depart,
+            arrivee,
+            max_trips=100_000,
+            origin_place=dep["large"],
+            destination_place=arr["large"],
+            nearby_stop_ok=_arrets_surs(matcher).__contains__,
+            direct_only=True,
+        )
+    except (PlaceNotFoundError, NoRouteFoundError):
+        return None
+    trips = [
+        trip
+        for trip in trips
+        if len(trip.legs) == 1
+        and numeros_du_bus(trip.legs[0].line) == numero
+        and (compagnies is None or trip.legs[0].operator in compagnies)
+    ]
+    if not trips:
+        return None
+    meilleurs = _directs_comme_v1(trips, dep, arr) or sorted(trips, key=lambda t: t.total_minutes)
+    ligne = _direct(meilleurs[0])
+    ligne["monte_a_vague"] = _vague(dep, ligne["monte_a_reseau"], ligne)
+    ligne["descend_a_vague"] = _vague(arr, ligne["descend_a_reseau"], ligne)
+    ligne["monte_a_marche_m"] = (
+        marche_mesuree(dep, ligne["monte_a_reseau"], ligne) if ligne["monte_a_vague"] else None
+    )
+    ligne["lieu_arrivee_dit"] = arrivee
+    ligne["a_confirmer"] = ligne_a_confirmer(ligne) or (
+        (ligne.get("compagnie"), ligne.get("ligne")) in _A_CONFIRMER_AJOUTEES
+    )
+    graphie_des_lieux({"lignes": [ligne]}, depart, arrivee)
+    return ligne
 
 
 # Lot T5 : au plus trois autres bus annoncés par tronçon (« ou Tata 46 »).
@@ -1440,6 +1531,10 @@ class MoteurV2:
 
     def __getattr__(self, nom: str):
         return getattr(self._repli, nom)
+
+    def direct_par_ligne(self, depart: str, arrivee: str, numero: int, compagnies=None) -> dict | None:
+        """Lot D1 : le bus direct de la ligne nommée par l'usager, s'il existe."""
+        return direct_par_ligne(self._repli, depart, arrivee, numero, compagnies)
 
     def find_line(
         self, depart: str, arrivee: str, compagnies: set[str] | None = None
