@@ -11149,6 +11149,98 @@ def test_lot_g2_nouvelle_tentative_gpu() -> tuple[int, int]:
     return echecs, total
 
 
+
+def test_lot_t7_maa_ngi_et_traduction() -> tuple[int, int]:
+    """Lot T7 : « maa ngi » collé n'est jamais un lieu ; Chrome ne traduit plus la page.
+
+    Tests réels du 01/12 (Kiriku) : « mangu mariste dama bëgg dem kër mbaye
+    fall » donnait Dangou -> Keur Mbaye Fall. Sur téléphone, Chrome traduisait
+    la page (« Ton code » -> « Code de tonnage », « PythonMindset » ->
+    « Mentalité Python »). Aucun réseau.
+    """
+    import contextlib
+    import io
+    import os
+    import re
+
+    from app import apparence
+    from intent.extract_intent import MOTS_DE_LA_PHRASE, extract_local, extraire_etapes
+
+    echecs = 0
+    total = 0
+
+    def verifie(nom: str, condition: bool, detail: object = "") -> None:
+        nonlocal echecs, total
+        total += 1
+        echecs += not condition
+        print(f"{'OK ' if condition else 'ÉCHEC'} | lot T7 {nom}")
+        if not condition and detail:
+            print(f"      {detail!r}")
+
+    os.environ["GUINDIMA_SANS_MODELES"] = "1"
+    app = _charger_module(RACINE / "app.py", "app_guindima_lot_t7")
+    app.MATCHER = _matcher_hors_ligne()
+    app._client_llm = lambda: _ClientQuiLeve(lambda: TimeoutError("ne doit pas être appelé"))
+
+    def pipeline(phrase: str):
+        with contextlib.redirect_stdout(io.StringIO()):
+            return app._pipeline(phrase, "Kiriku-Wolof-ASR (GPU)", 1.0, mode="voix")
+
+    # 1. « maa ngi » collé ou déformé.
+    mangu = "mangu mariste dama bëgg dem kër mbaye fall"
+    local = extract_local(mangu)
+    verifie("« mangu mariste … » : Maristes -> Keur Mbaye Fall (plus Dangou)",
+            (local["depart"], local["arrivee"]) == ("Maristes", "Keur Mbaye Fall") and extraire_etapes(mangu) is None,
+            (local, extraire_etapes(mangu)))
+    quint, trouve = pipeline(mangu)
+    verifie("app : trajet simple Maristes -> Keur Mbaye Fall, sans « J'ai aussi entendu »",
+            trouve and quint[1] == "Maristes → Keur Mbaye Fall" and "aussi entendu" not in quint[2]
+            and "Étape 1" not in quint[2], (quint[1], quint[2][:200]))
+    magir = "magir medina dama bëgg jaar dieuppeul su ma fa jugee ma dem parcelle"
+    verifie("« magir medina … jaar dieuppeul … » : Médina -> Dieuppeul -> Parcelles (gardé)",
+            extraire_etapes(magir) == {"depart": "Médina", "etape": "Dieuppeul", "arrivee": "Parcelles"},
+            extraire_etapes(magir))
+    for forme in ("mangu", "mangui", "mangi", "maagi", "magi", "magir", "maaŋgi", "maa ngui"):
+        local = extract_local(f"{forme} mariste dama bëgg dem pikine")
+        verifie(f"« {forme} » = maa ngi : Maristes -> Pikine",
+                (local["depart"], local["arrivee"]) == ("Maristes", "Pikine"), local)
+    verifie("formes collées de « maa ngi » : jamais des lieux (MOTS_DE_LA_PHRASE)",
+            {"mangu", "mangui", "mangi", "maagi", "magi", "magir"} <= MOTS_DE_LA_PHRASE)
+    local = extract_local("maa ngi Dangou dama bëgg dem Pikine")
+    verifie("« maa ngi Dangou dama bëgg dem Pikine » : toujours Dangou -> Pikine",
+            (local["depart"], local["arrivee"]) == ("Dangou", "Pikine"), local)
+
+    # 2. La page se déclare française et refuse la traduction.
+    head = apparence.HEAD_CLAIR
+    verifie("head : <meta name=\"google\" content=\"notranslate\">",
+            '<meta name="google" content="notranslate">' in head)
+    verifie("head : la racine reçoit lang=\"fr\" et translate=\"no\" dès l'insertion",
+            'racine.setAttribute("lang", "fr")' in head and 'racine.setAttribute("translate", "no")' in head
+            and 'classList.add("notranslate")' in head)
+    source = (RACINE / "app.py").read_text(encoding="utf-8")
+    verifie("launch(head=HEAD_CLAIR) : le moyen prévu par Gradio 6.30",
+            "head=HEAD_CLAIR," in source.split("demo.queue(max_size=TAILLE_FILE_ATTENTE).launch(", 1)[-1][:300])
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        interface = app._construire()
+    # Ce que fait launch() : Blocks.head reçoit le paramètre head=.
+    interface.head = head
+    config = interface.get_config_file()
+    verifie("page générée (config Gradio) : notranslate, lang fr et translate no dans le head",
+            '<meta name="google" content="notranslate">' in config.get("head", "")
+            and '"lang", "fr"' in config.get("head", "") and '"translate", "no"' in config.get("head", ""))
+    verifie("le thème clair et ses animations restent (même HEAD_CLAIR, color-scheme light)",
+            '<meta name="color-scheme" content="light only">' in head and "MutationObserver" in head)
+
+    # Les phrases en wolof marquées lang="wo".
+    verifie("globe : « Bës te wax » marqué lang=\"wo\"",
+            '<p class="globe-etat" lang="wo"' in (RACINE / "src" / "app" / "apparence.py").read_text(encoding="utf-8"))
+    quint, _ = pipeline("maa ngi Médina dama bëgg jaar Dieuppeul ba noppi dem Parcelles")
+    verifie("transition : la phrase wolof marquée lang='wo'", "<div lang='wo'" in quint[2] and "Soo paree" in quint[2])
+    quint, _ = pipeline("Salaamaalekum")
+    verifie("conversation : réponse wolof marquée lang='wo'", "<span lang='wo'>" in quint[2], quint[2][:120])
+    return echecs, total
+
+
 if __name__ == "__main__":
     # La console Windows (cp1252) ne sait pas afficher certains caractères (⚠️, ñ).
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -11229,6 +11321,7 @@ if __name__ == "__main__":
         echecs_t4, total_t4 = test_lot_t4_etapes_completes()
         echecs_t6, total_t6 = test_lot_t6_une_carte_ouverte()
         echecs_g2, total_g2 = test_lot_g2_nouvelle_tentative_gpu()
+        echecs_t7, total_t7 = test_lot_t7_maa_ngi_et_traduction()
         echecs = (
             test_local()
             + echecs_partage
@@ -11299,6 +11392,7 @@ if __name__ == "__main__":
             + echecs_t4
             + echecs_t6
             + echecs_g2
+            + echecs_t7
         )
         # +1 « tata » jamais un lieu, +1 « siis » jamais un lieu, +1 cas compagnie réelle.
         total = (
@@ -11370,6 +11464,7 @@ if __name__ == "__main__":
             + total_t4
             + total_t6
             + total_g2
+            + total_t7
             + (
                 len(TRAJETS)
                 + len(TRAJETS_COMPAGNIE)

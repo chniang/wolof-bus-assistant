@@ -106,7 +106,28 @@ def ouvrir_carte() -> str:
 HEAD_CLAIR = """
 <meta name="color-scheme" content="light only">
 <meta name="theme-color" content="#FFFFFF">
+<meta name="google" content="notranslate">
+<meta http-equiv="Content-Language" content="fr">
 <script>
+(function () {
+  // Lot T7 : Chrome sur téléphone traduisait la page (« Ton code » -> « Code de
+  // tonnage », « tu » -> « vous », « PythonMindset » -> « Mentalité Python »).
+  // Le gabarit de Gradio 6.30 écrit <html lang="en"> en dur : Chrome croyait
+  // la page anglaise. Ce <head> est le moyen prévu par Gradio : la page se
+  // déclare française et refuse toute traduction.
+  try {
+    var racine = document.documentElement;
+    racine.setAttribute("lang", "fr");
+    racine.setAttribute("translate", "no");
+    racine.classList.add("notranslate");
+    function corpsSansTraduction() {
+      document.body.setAttribute("translate", "no");
+      document.body.classList.add("notranslate");
+    }
+    if (document.body) { corpsSansTraduction(); }
+    else { document.addEventListener("DOMContentLoaded", corpsSansTraduction); }
+  } catch (e) {}
+})();
 (function () {
   try {
     var adresse = new URL(window.location.href);
@@ -730,7 +751,7 @@ GLOBE_HTML = f"""
       </svg>
     </span>
   </button>
-  <p class="globe-etat" aria-live="polite">{TEXTES_GLOBE['repos']}</p>
+  <p class="globe-etat" lang="wo" aria-live="polite">{TEXTES_GLOBE['repos']}</p>
   <p class="globe-promesse">{PROMESSE}</p>
   <button type="button" class="globe-secours">Problème de micro ? Micro classique</button>
 </div>

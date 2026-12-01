@@ -941,7 +941,7 @@ def _transition_etapes(seconde: dict, arrivee: str) -> str:
     return (
         "<div class='transition-etapes' style='margin:10px 0;padding:10px 14px;"
         "border:1.5px solid #D3DED7;border-radius:12px;background:#F6F9F7;'>"
-        f"<div style='color:#11251A;font-size:16px;font-weight:750;'>🔁 {_echapper(wolof)}</div>"
+        f"<div lang='wo' style='color:#11251A;font-size:16px;font-weight:750;'>🔁 {_echapper(wolof)}</div>"
         f"<div style='color:#46594D;font-size:14px;margin-top:4px;'>{_echapper(francais)}</div></div>"
     )
 
@@ -1067,7 +1067,8 @@ def _reponse_conversation(
         phrase,
         "",
         # Le texte écrit peut préciser la réponse ; la voix reste l'audio enregistré.
-        f"### 💬 {_echapper(REPONSES_ECRITES.get(intention.nom, intention.reponse))}",
+        # Lot T7 : réponse en wolof, marquée comme telle (lang="wo").
+        f"### 💬 <span lang='wo'>{_echapper(REPONSES_ECRITES.get(intention.nom, intention.reponse))}</span>",
         _ecrire_voix(voix_conversation(intention.fichier)),
         _mention({}, modele_asr),
     )

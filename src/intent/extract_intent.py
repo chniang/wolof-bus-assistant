@@ -888,6 +888,9 @@ MOTS_DE_LA_PHRASE = {
     "de", "deu", "dee", "dawal", "jel", "jeel", "won", "ana", "fan", "fu", "diougue",
     # « ban bus » (« quel bus ») : formule, jamais un lieu.
     "ban",
+    # Lot T7 : formes collées ou déformées de « maa ngi » (marqueur de départ,
+    # data/corrections/alias_lieux_parles_t7.csv) ; « mangu » donnait Dangou.
+    "mangu", "mangui", "maagi", "magi", "magir", "maaŋgi", "ngui",
     # « sama bopp » et ses variantes, réécrits par REPLACEMENTS_PHRASE.
     "soimeme",
     # Lot T1 : « waaye » (mais) donnait « medina waaye » -> Gadaye ; mots d'étape.
