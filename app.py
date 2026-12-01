@@ -550,22 +550,111 @@ def _transcrire_cpu(audio: np.ndarray) -> str:
     return transcrire(_MODELE_CPU, audio)
 
 
+# Lot G2 : panne d'initialisation CUDA de ZeroGPU (spaces 0.52.1). Journaux du
+# 01/12 : 1er appel sur Kiriku, puis « worker_init -> torch.init ->
+# RuntimeError: No CUDA GPUs are available », remonté côté app comme
+# « ZeroGPUTaskException | RuntimeError ». Une seule nouvelle tentative GPU,
+# jamais sur un quota dépassé, et seulement si la 1re a duré 20 s au plus :
+# l'interface coupe à 60 s.
+RETENTE_GPU_SI_MOINS_DE_S = 20.0
+_GPU_EN_PANNE: contextvars.ContextVar[bool] = contextvars.ContextVar("gpu_en_panne", default=False)
+
+
+def _chaine(exc: BaseException) -> list[BaseException]:
+    """L'exception et ses causes chaînées (__cause__, __context__), au plus 6."""
+    vues: list[BaseException] = []
+    courante: BaseException | None = exc
+    while courante is not None and courante not in vues and len(vues) < 6:
+        vues.append(courante)
+        courante = courante.__cause__ or courante.__context__
+    return vues
+
+
+def _quota_gpu_depasse(exc: BaseException) -> bool:
+    """« ZeroGPUQuotaExceeded | You have exceeded your ZeroGPU runs limit »."""
+    texte = " ".join(f"{type(e).__name__} {e}" for e in _chaine(exc)).lower()
+    return "quota" in texte or "exceeded your zerogpu" in texte
+
+
+def _panne_init_cuda(exc: BaseException) -> bool:
+    """Vrai pour une panne d'initialisation CUDA du worker ZeroGPU, jamais pour un quota.
+
+    Trois formes : le message « No CUDA GPUs are available » dans la chaîne ;
+    une ZeroGPUTaskException qui ne porte que « RuntimeError » (forme vue en
+    ligne : toute erreur de notre calcul est rattrapée DANS transcrire_wolof,
+    une RuntimeError qui en sort vient donc du worker) ; une RuntimeError CUDA
+    levée dans worker_init.
+    """
+    import traceback
+
+    if _quota_gpu_depasse(exc):
+        return False
+    for erreur in _chaine(exc):
+        message = str(erreur)
+        if "No CUDA GPUs are available" in message:
+            return True
+        if type(erreur).__name__ == "ZeroGPUTaskException" and (
+            "RuntimeError" in message or "CUDA" in message
+            or isinstance(erreur.__cause__ or erreur.__context__, RuntimeError)
+        ):
+            return True
+        if isinstance(erreur, RuntimeError) and "CUDA" in message:
+            cadres = traceback.extract_tb(erreur.__traceback__) if erreur.__traceback__ else []
+            if any(cadre.name == "worker_init" for cadre in cadres):
+                return True
+    return False
+
+
+def _kiriku(audio: np.ndarray) -> str:
+    """Kiriku sur GPU ; lève si la phrase rendue est une erreur (ERREUR_ASR)."""
+    phrase = _transcrire_gpu(audio)
+    if phrase.startswith(ERREUR_ASR):
+        raise RuntimeError(phrase[len(ERREUR_ASR):])
+    return phrase
+
+
 def _transcrire_premier(audio: np.ndarray) -> tuple[str, str, float]:
     """Essai principal : Kiriku sur GPU, whisper CPU si le GPU est refusé.
 
     Renvoie (transcription, libellé du modèle, durée). Lève seulement si aucune
     transcription n'aboutit (audio illisible, modèle absent) ; une phrase vide
-    signifie qu'il n'y avait rien d'audible.
+    signifie qu'il n'y avait rien d'audible. Lot G2 : une panne d'init CUDA a
+    droit à UNE nouvelle tentative GPU avant le secours CPU.
     """
     debut = time.perf_counter()
     try:
-        phrase = _transcrire_gpu(audio)
-        if phrase.startswith(ERREUR_ASR):
-            raise RuntimeError(phrase[len(ERREUR_ASR):])
-        return phrase, "Kiriku-Wolof-ASR (GPU)", time.perf_counter() - debut
+        return _kiriku(audio), "Kiriku-Wolof-ASR (GPU)", time.perf_counter() - debut
     except Exception as exc:
-        print(f"[ASR] ZeroGPU en échec ({_resume_erreur_gpu(exc)}), secours CPU", flush=True)
-        return _transcrire_cpu(audio), libelle_charge(), time.perf_counter() - debut
+        ecoule = time.perf_counter() - debut
+        print(f"[ASR] ZeroGPU en échec ({_resume_erreur_gpu(exc)})", flush=True)
+        if _panne_init_cuda(exc):
+            _GPU_EN_PANNE.set(True)
+            if ecoule <= RETENTE_GPU_SI_MOINS_DE_S:
+                print("[ASR] nouvelle tentative GPU (cause=init CUDA)", flush=True)
+                try:
+                    phrase = _kiriku(audio)
+                    print(f"[ASR] nouvelle tentative GPU : réussie ({time.perf_counter() - debut:.1f}s)", flush=True)
+                    _GPU_EN_PANNE.set(False)
+                    return phrase, "Kiriku-Wolof-ASR (GPU)", time.perf_counter() - debut
+                except Exception as exc2:
+                    print(f"[ASR] nouvelle tentative GPU : échec ({_resume_erreur_gpu(exc2)})", flush=True)
+            else:
+                print(
+                    f"[ASR] pas de nouvelle tentative GPU (1re tentative {ecoule:.1f}s > "
+                    f"{RETENTE_GPU_SI_MOINS_DE_S:.0f}s)",
+                    flush=True,
+                )
+        print("[ASR] secours CPU", flush=True)
+        debut_cpu = time.perf_counter()
+        phrase = _transcrire_cpu(audio)
+        # Lot G2 : la durée affichée comprend l'attente du GPU ; le journal
+        # sépare les deux (41,9 s en ligne pour 11,2 s d'audio).
+        print(
+            f"[ASR] secours CPU : whisper {time.perf_counter() - debut_cpu:.1f}s "
+            f"(GPU {debut_cpu - debut:.1f}s avant)",
+            flush=True,
+        )
+        return phrase, libelle_charge(), time.perf_counter() - debut
 
 
 def _second_essai(audio: np.ndarray, libelle_premier: str) -> tuple[str, str, float]:
@@ -580,10 +669,13 @@ def _second_essai(audio: np.ndarray, libelle_premier: str) -> tuple[str, str, fl
     debut = time.perf_counter()
     if "Kiriku" in libelle_premier:
         return _transcrire_cpu(audio), libelle_charge(), time.perf_counter() - debut
+    if _GPU_EN_PANNE.get():
+        # Lot G2 : init CUDA déjà en panne dans cette requête (et déjà retentée) :
+        # une 3e demande de carte ne ferait qu'allonger l'attente.
+        print("[ASR] second essai GPU sauté (init CUDA en panne dans cette requête)", flush=True)
+        raise RuntimeError("init CUDA en panne")
     try:
-        phrase = _transcrire_gpu(audio)
-        if phrase.startswith(ERREUR_ASR):
-            raise RuntimeError(phrase[len(ERREUR_ASR):])
+        phrase = _kiriku(audio)
         return phrase, "Kiriku-Wolof-ASR (GPU)", time.perf_counter() - debut
     except Exception as exc:
         print(f"[ASR] second essai GPU refusé ({_resume_erreur_gpu(exc)})", flush=True)
@@ -2187,6 +2279,8 @@ def trouver_le_bus(audio: str | None, phrase_ecrite: str, compagnie_choix: str =
         trace = _TRACE.get()
         if trace is not None:
             trace["son"] = son
+        # Lot G2 : l'état « init CUDA en panne » ne vaut que pour cette requête.
+        jeton_gpu = _GPU_EN_PANNE.set(False)
         try:
             phrase, modele_asr, duree_asr, _ = transcrir_avec_seconde_chance(
                 son,
@@ -2197,6 +2291,8 @@ def trouver_le_bus(audio: str | None, phrase_ecrite: str, compagnie_choix: str =
         except Exception as exc:
             print(f"[ASR] transcription impossible ({type(exc).__name__})", flush=True)
             return ("", "", CARTE_TRANSCRIPTION_IMPOSSIBLE, None, "")
+        finally:
+            _GPU_EN_PANNE.reset(jeton_gpu)
         if not phrase:
             # Kiriku et le whisper CPU n'ont rien entendu : on le dit.
             print(f"[ASR] transcription vide ({modele_asr or 'modèle inconnu'})", flush=True)

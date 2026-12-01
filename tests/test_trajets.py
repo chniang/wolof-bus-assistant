@@ -10442,6 +10442,19 @@ def test_lot_t3_etape_sans_jaar() -> tuple[int, int]:
     verifie("transcription réelle : Médina -> Dieuppeul -> Parcelles",
             extraire_etapes(reelle) == attendu, extraire_etapes(reelle))
 
+    # Lot G2 : marqueur collé au lieu par l'ASR (test réel du 01/12, Kiriku).
+    collee = "maa ngi Medina dama bëgg a jarjéppal su ma fa jóge ma dem Parcell"
+    verifie("transcription réelle « a jarjéppal … dem Parcell » : Médina -> Dieuppeul -> Parcelles",
+            extraire_etapes(collee) == attendu, extraire_etapes(collee))
+    for collage in ("jaardieuppeul", "jarejéppal", "diarjéppal"):
+        etapes = extraire_etapes(f"maa ngi Médina dama bëgg {collage} ba noppi dem Parcelles")
+        verifie(f"« {collage} » décollé : étape Dieuppeul", etapes == attendu, etapes)
+    from intent.extract_intent import _normaliser_phrase, extract_local
+
+    verifie("« Parcell » donne Parcelles", extract_local("maa ngi Médina dama bëgg dem Parcell")["arrivee"] == "Parcelles")
+    verifie("pas de découpage hors lieu connu (« jaraaf », « jardin » restent)",
+            _normaliser_phrase("jaraaf ak jardin") == "jaraaf ak jardin", _normaliser_phrase("jaraaf ak jardin"))
+
     # « jare », « jaare », « diar » = jaar (passer par).
     for mot in ("jare", "jaare", "diar"):
         etapes = extraire_etapes(f"maa ngi Médina dama bëgg {mot} Dieuppeul dem Parcelles")
@@ -10970,6 +10983,172 @@ def test_lot_t6_une_carte_ouverte() -> tuple[int, int]:
     return echecs, total
 
 
+
+def test_lot_g2_nouvelle_tentative_gpu() -> tuple[int, int]:
+    """Lot G2 : une panne d'init CUDA a droit à UNE nouvelle tentative GPU, un quota jamais.
+
+    Journaux du 01/12 (version c6d6f32) : 1er appel sur Kiriku, puis
+    « worker_init -> torch.init -> RuntimeError: No CUDA GPUs are available »,
+    vu côté app comme « ZeroGPUTaskException | RuntimeError ». Simulations
+    seulement : ni GPU, ni réseau, ni modèle chargé.
+    """
+    import contextlib
+    import io
+    import os
+
+    import numpy as np
+
+    echecs = 0
+    total = 0
+
+    def verifie(nom: str, condition: bool, detail: object = "") -> None:
+        nonlocal echecs, total
+        total += 1
+        echecs += not condition
+        print(f"{'OK ' if condition else 'ÉCHEC'} | lot G2 {nom}")
+        if not condition and detail:
+            print(f"      {detail!r}")
+
+    os.environ["GUINDIMA_SANS_MODELES"] = "1"
+    app = _charger_module(RACINE / "app.py", "app_guindima_lot_g2")
+    app.MATCHER = _matcher_hors_ligne()
+    app._client_llm = lambda: _ClientQuiLeve(lambda: TimeoutError("ne doit pas être appelé"))
+
+    # Les exceptions de spaces 0.52.1, reproduites par leur nom (spaces n'est pas installé ici).
+    class ZeroGPUTaskException(Exception):
+        pass
+
+    class ZeroGPUQuotaExceeded(Exception):
+        pass
+
+    def panne_vue_en_ligne() -> Exception:
+        # Forme du journal du 01/12 : le message ne porte que « RuntimeError ».
+        return ZeroGPUTaskException("RuntimeError")
+
+    def panne_chainee() -> Exception:
+        try:
+            raise RuntimeError("No CUDA GPUs are available")
+        except RuntimeError as cause:
+            erreur = ZeroGPUTaskException("worker failed")
+            erreur.__cause__ = cause
+            return erreur
+
+    def worker_init():
+        raise RuntimeError("CUDA error: initialization error")
+
+    try:
+        worker_init()
+    except RuntimeError as exc:
+        panne_worker = exc
+    quota = ZeroGPUQuotaExceeded("You have exceeded your ZeroGPU runs limit")
+
+    verifie("détection : « ZeroGPUTaskException | RuntimeError » (forme réelle) = init CUDA",
+            app._panne_init_cuda(panne_vue_en_ligne()))
+    verifie("détection : cause chaînée « No CUDA GPUs are available » = init CUDA",
+            app._panne_init_cuda(panne_chainee()))
+    verifie("détection : RuntimeError CUDA levée dans worker_init = init CUDA",
+            app._panne_init_cuda(panne_worker))
+    verifie("détection : ZeroGPUQuotaExceeded n'est jamais une panne d'init",
+            not app._panne_init_cuda(quota) and app._quota_gpu_depasse(quota))
+    verifie("détection : une autre erreur (Kiriku non chargé) n'est pas une panne d'init",
+            not app._panne_init_cuda(RuntimeError("Kiriku non chargé (pas de GPU au démarrage)")))
+
+    son = np.zeros(int(3 * app.SAMPLE_RATE), dtype=np.float32)
+    origines = (app._transcrire_gpu, app._transcrire_cpu, app.RETENTE_GPU_SI_MOINS_DE_S,
+                app._decoder_audio, app._effacer_audio_recu)
+    appels = {"gpu": 0, "cpu": 0}
+
+    def gpu_qui(*erreurs, phrase="maa ngi Ouakam, bëgg naa dem Palais"):
+        file = list(erreurs)
+
+        def gpu(audio):
+            appels["gpu"] += 1
+            if file:
+                raise file.pop(0)
+            return phrase
+
+        return gpu
+
+    def cpu(audio):
+        appels["cpu"] += 1
+        return "maa ngi Ouakam, bëgg naa dem Palais"
+
+    def premier(gpu):
+        appels.update(gpu=0, cpu=0)
+        app._transcrire_gpu, app._transcrire_cpu = gpu, cpu
+        journal = io.StringIO()
+        jeton = app._GPU_EN_PANNE.set(False)
+        try:
+            with contextlib.redirect_stdout(journal):
+                sortie = app._transcrire_premier(son)
+        finally:
+            app._GPU_EN_PANNE.reset(jeton)
+        return sortie, journal.getvalue()
+
+    try:
+        sortie, journal = premier(gpu_qui(panne_vue_en_ligne()))
+        verifie("panne d'init CUDA -> 1 nouvelle tentative GPU, puis succès sur Kiriku",
+                appels == {"gpu": 2, "cpu": 0} and sortie[1] == "Kiriku-Wolof-ASR (GPU)"
+                and "[ASR] nouvelle tentative GPU (cause=init CUDA)" in journal
+                and "[ASR] nouvelle tentative GPU : réussie" in journal, (appels, journal))
+
+        sortie, journal = premier(gpu_qui(quota))
+        verifie("quota dépassé -> aucune nouvelle tentative, secours CPU direct",
+                appels == {"gpu": 1, "cpu": 1} and sortie[1] != "Kiriku-Wolof-ASR (GPU)"
+                and "nouvelle tentative" not in journal and "[ASR] secours CPU" in journal, (appels, journal))
+
+        sortie, journal = premier(gpu_qui(panne_vue_en_ligne(), panne_chainee()))
+        verifie("deux pannes d'init -> une seule nouvelle tentative, puis secours CPU",
+                appels == {"gpu": 2, "cpu": 1} and "nouvelle tentative GPU : échec" in journal
+                and sortie[0] == "maa ngi Ouakam, bëgg naa dem Palais", (appels, journal))
+        verifie("journal : le temps du Whisper CPU séparé de l'attente du GPU",
+                "[ASR] secours CPU : whisper " in journal and "s (GPU " in journal, journal)
+
+        app.RETENTE_GPU_SI_MOINS_DE_S = -1.0
+        sortie, journal = premier(gpu_qui(panne_vue_en_ligne()))
+        app.RETENTE_GPU_SI_MOINS_DE_S = origines[2]
+        verifie("1re tentative trop longue (> 20 s) -> pas de nouvelle tentative",
+                appels == {"gpu": 1, "cpu": 1} and "pas de nouvelle tentative GPU" in journal, (appels, journal))
+
+        # De bout en bout : les deux échecs GPU, le CPU répond, message normal.
+        appels.update(gpu=0, cpu=0)
+        app._transcrire_gpu = gpu_qui(panne_vue_en_ligne(), panne_vue_en_ligne(), panne_vue_en_ligne())
+        app._transcrire_cpu = cpu
+        app._decoder_audio = lambda chemin: son
+        app._effacer_audio_recu = lambda chemin: False
+        journal = io.StringIO()
+        with contextlib.redirect_stdout(journal):
+            sortie = app.trouver_le_bus("faux.wav", "", "")
+        verifie("deux échecs GPU -> secours CPU et réponse normale (trajet Ouakam -> Palais)",
+                sortie[1] == "Ouakam → Palais" and "guindima-carte" in sortie[2]
+                and app.MESSAGE_SERVICE_CHARGE not in sortie[2], (sortie[1], sortie[2][:200]))
+        verifie("deux demandes de GPU au plus dans la requête (1re + nouvelle tentative)",
+                appels["gpu"] == 2 and appels["cpu"] == 1, (appels, journal.getvalue()))
+        verifie("l'état « GPU en panne » ne survit pas à la requête", app._GPU_EN_PANNE.get() is False)
+    finally:
+        (app._transcrire_gpu, app._transcrire_cpu, app.RETENTE_GPU_SI_MOINS_DE_S,
+         app._decoder_audio, app._effacer_audio_recu) = origines
+
+    # Seconde chance après un CPU sans trajet : le GPU, déjà en panne, n'est pas redemandé.
+    appels.update(gpu=0, cpu=0)
+    app._transcrire_gpu = gpu_qui(panne_vue_en_ligne())
+    journal = io.StringIO()
+    jeton = app._GPU_EN_PANNE.set(True)
+    try:
+        with contextlib.redirect_stdout(journal):
+            try:
+                app._second_essai(son, "Whisper fine-tuné Dakar (CPU)")
+                saute = False
+            except RuntimeError:
+                saute = True
+    finally:
+        app._GPU_EN_PANNE.reset(jeton)
+        app._transcrire_gpu = origines[0]
+    verifie("seconde chance : GPU déjà en panne -> pas de nouvelle demande de carte",
+            saute and appels["gpu"] == 0 and "second essai GPU sauté" in journal.getvalue(), journal.getvalue())
+    return echecs, total
+
+
 if __name__ == "__main__":
     # La console Windows (cp1252) ne sait pas afficher certains caractères (⚠️, ñ).
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -11049,6 +11228,7 @@ if __name__ == "__main__":
         echecs_g1, total_g1 = test_lot_g1_gpu_garde_fou()
         echecs_t4, total_t4 = test_lot_t4_etapes_completes()
         echecs_t6, total_t6 = test_lot_t6_une_carte_ouverte()
+        echecs_g2, total_g2 = test_lot_g2_nouvelle_tentative_gpu()
         echecs = (
             test_local()
             + echecs_partage
@@ -11118,6 +11298,7 @@ if __name__ == "__main__":
             + echecs_g1
             + echecs_t4
             + echecs_t6
+            + echecs_g2
         )
         # +1 « tata » jamais un lieu, +1 « siis » jamais un lieu, +1 cas compagnie réelle.
         total = (
@@ -11188,6 +11369,7 @@ if __name__ == "__main__":
             + total_g1
             + total_t4
             + total_t6
+            + total_g2
             + (
                 len(TRAJETS)
                 + len(TRAJETS_COMPAGNIE)

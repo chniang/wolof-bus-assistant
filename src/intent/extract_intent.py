@@ -805,13 +805,39 @@ def _numeros_de_quartier(texte: str) -> str:
     return _MOTIF_NUMERO_QUARTIER.sub(lambda m: f"{m.group(1)} {NOMBRES_FRANCAIS[m.group(2)]}", texte)
 
 
+# Lot G2 : « passer par » collé au lieu par l'ASR. Test réel du 01/12 :
+# « maa ngi Medina dama bëgg a jarjéppal su ma fa jóge ma dem Parcell »
+# (« jar » + « jéppal » = Dieuppeul). On ne décolle que si le reste est
+# exactement un lieu connu, alias compris : « jaraaf » ou « jardin » restent.
+_PASSER_PAR_COLLE = re.compile(r"\b(?:jaare|jaar|jare|jar|diar)([a-z]{4,})\b")
+
+
+def _remplacer_alias(texte: str) -> str:
+    for motif, remplacement in REMPLACEMENTS_ALIAS_PARLES + REPLACEMENTS_PHRASE:
+        texte = re.sub(motif, remplacement, texte)
+    return texte
+
+
+def _decoller_passer_par(texte: str) -> str:
+    """« jarjeppal » -> « jaar jeppal », seulement devant un lieu connu."""
+
+    def decolle(trouve: re.Match) -> str:
+        reste = trouve.group(1)
+        forme = re.sub(r"\s+", " ", _remplacer_alias(f" {reste} ")).strip()
+        if forme in _CIBLES_EXACTES:
+            return f"jaar {reste}"
+        return trouve.group(0)
+
+    return _PASSER_PAR_COLLE.sub(decolle, texte)
+
+
 def _normaliser_phrase(phrase: str) -> str:
     """Forme de travail : minuscules, sans accents, graphies phonétiques corrigées.
 
     Les espaces sont resserrés en fin de fonction : les remplacements ci-dessus en
     injectent, et la ponctuation en transforme d'autres en espaces.
     """
-    texte = _sans_accents(phrase)
+    texte = _decoller_passer_par(_sans_accents(phrase))
     for motif, remplacement in REMPLACEMENTS_ALIAS_PARLES + REPLACEMENTS_PHRASE:
         texte = re.sub(motif, remplacement, texte)
     # L'ASR colle la préposition au mot suivant (« dempale ») : on la rouvre pour que
