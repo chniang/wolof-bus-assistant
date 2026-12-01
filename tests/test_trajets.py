@@ -9862,8 +9862,10 @@ def test_lot_c7_accueil() -> tuple[int, int]:
         questions = re.findall(r"<details class='question'>", html)
         verifie(f"6 questions fréquentes, fermées par défaut (collecte {'allumée' if actif else 'éteinte'})",
                 len(questions) == 6 and " open" not in html, len(questions))
+        # Lot D1 : QR régénéré vers le lien direct (scripts/generer_qr.py) :
+        # 264 x 264 (version 3, échelle 8, bord 2), viewBox tiré du fichier.
         verifie("QR inséré, 180 px au plus, centré",
-                "qr-guindima" in html and 'viewBox="0 0 296 296"' in html
+                "qr-guindima" in html and 'viewBox="0 0 264 264"' in html
                 and "max-width: 180px" in apparence.CSS_GUINDIMA and "Scanne ou partage le lien à tes proches" in html)
         verifie("partage : lien wa.me sans numéro, vers l'app",
                 # Lot D1 : le lien direct du Space.
@@ -9928,7 +9930,7 @@ def test_lot_c7_accueil() -> tuple[int, int]:
             in apparence.CSS_ACCUEIL)
     verifie("étoiles : elles se partagent la largeur (la 5e n'est plus rognée à 360 px)",
             "flex: 1 1 0;\n    min-width: 0 !important;\n    max-width: 56px;" in apparence.CSS_GUINDIMA)
-    verifie("QR fournis présents, non régénérés",
+    verifie("QR présents (svg et png, régénérés au lot D1 par scripts/generer_qr.py)",
             (RACINE / "assets" / "qr_guindima.svg").exists() and (RACINE / "assets" / "qr_guindima.png").exists())
 
     return echecs, total
@@ -11307,6 +11309,29 @@ def test_lot_d1_affichage_et_lignes_nommees() -> tuple[int, int]:
     generateur = (RACINE / "scripts" / "generer_qr.py").read_text(encoding="utf-8")
     verifie("QR : le générateur encode LIEN_APP (le lien direct)",
             "from app.partage import LIEN_APP" in generateur and "segno.make(LIEN_APP" in generateur)
+    # Le QR livré encode bien le lien direct : segno ne décode pas, on
+    # ré-encode donc le lien avec les réglages de generer_qr.py et on compare
+    # au fichier (fins de ligne mises à part : le SVG est écrit sous Windows).
+    try:
+        import segno
+    except ImportError:
+        segno = None
+    if segno is not None:
+        svg, png = io.BytesIO(), io.BytesIO()
+        qr = segno.make(direct, error="m", micro=False)
+        qr.save(svg, kind="svg", scale=8, border=2, dark="#0B2E1A", light=None)
+        qr.save(png, kind="png", scale=12, border=2, dark="#0B2E1A", light="#FFFFFF")
+        sans_cr = lambda octets: octets.replace(b"\r\n", b"\n")
+        verifie("QR livré (svg et png) = encodage de https://pythonmindset-guindima-ai.hf.space",
+                sans_cr((RACINE / "assets" / "qr_guindima.svg").read_bytes()) == sans_cr(svg.getvalue())
+                and (RACINE / "assets" / "qr_guindima.png").read_bytes() == png.getvalue())
+        ancien = io.BytesIO()
+        segno.make("https://huggingface.co/spaces/PythonMindset/guindima-ai", error="m", micro=False).save(
+            ancien, kind="svg", scale=8, border=2, dark="#0B2E1A", light=None)
+        verifie("QR livré : plus l'ancien lien huggingface.co/spaces",
+                sans_cr((RACINE / "assets" / "qr_guindima.svg").read_bytes()) != sans_cr(ancien.getvalue()))
+    else:
+        verifie("QR (segno absent) : la source encode LIEN_APP", "segno.make(LIEN_APP" in generateur)
     readme = (RACINE / "README.md").read_text(encoding="utf-8")
     verifie("README : démo en ligne sur le lien direct", f"**{direct}**" in readme)
 
